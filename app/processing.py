@@ -15,6 +15,7 @@ import logging
 import os
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from datetime import UTC, datetime
 
 from .fit_parser import PARSER_VERSION
@@ -83,6 +84,24 @@ def _store_result(conn, activity_id, r):
                          (r["garmin_product"], activity_id))
 
 
+def _parse_all(jobs, workers):
+    """Lit les traces sur plusieurs processus. Si le système en tue un (mémoire saturée), les traces
+    restantes sont reprises avec un seul, au lieu d'attendre la synchro du lendemain."""
+    done = 0
+    while done < len(jobs):
+        try:
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                for result in pool.map(_parse_one, jobs[done:], chunksize=4 if workers > 1 else 1):
+                    done += 1
+                    yield result
+        except BrokenProcessPool:
+            if workers == 1:
+                raise
+            log.warning("Lecture des FIT interrompue après %d sur %d : reprise avec un seul processus",
+                        done, len(jobs))
+            workers = 1
+
+
 def parse_pending(config, conn, progress=None, workers=None) -> Counter:
     """Lit les FIT en attente. progress(stage, index, total, detail) est appelé au fil de l'eau."""
     rows = _pending_rows(conn)
@@ -106,9 +125,8 @@ def parse_pending(config, conn, progress=None, workers=None) -> Counter:
         for index, job in enumerate(jobs, 1):
             handle(index, *_parse_one(job))
     else:
-        with ProcessPoolExecutor(max_workers=workers) as pool:
-            for index, (activity_id, r) in enumerate(pool.map(_parse_one, jobs, chunksize=4), 1):
-                handle(index, activity_id, r)
+        for index, (activity_id, r) in enumerate(_parse_all(jobs, workers), 1):
+            handle(index, activity_id, r)
     log.info("Lecture des FIT terminée : %d lu(s), %d erreur(s)", counts["parsed"], counts["parse_errors"])
     return counts
 

@@ -69,3 +69,29 @@ def test_new_parser_version_rereads_everything(conn, config, monkeypatch):
     assert processing.pending_parse(conn) == [1]
     assert processing.parse_pending(config, conn, workers=1) == {"parsed": 1}
     assert series_rows(conn)[1]["parser_version"] == processing.PARSER_VERSION
+
+
+def test_reading_resumes_with_one_process_when_the_system_kills_one(monkeypatch):
+    from concurrent.futures.process import BrokenProcessPool
+
+    from app import processing
+    pools = []
+
+    class Pool:
+        def __init__(self, max_workers):
+            pools.append(max_workers)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def map(self, fn, jobs, chunksize):
+            for i, job in enumerate(jobs):
+                if len(pools) == 1 and i == 2:
+                    raise BrokenProcessPool("tué")
+                yield job
+    monkeypatch.setattr(processing, "ProcessPoolExecutor", Pool)
+    assert list(processing._parse_all(list(range(6)), 4)) == list(range(6))      # rien de perdu ni de doublé
+    assert pools == [4, 1]
