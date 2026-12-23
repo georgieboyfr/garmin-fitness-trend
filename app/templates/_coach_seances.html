@@ -1,0 +1,17 @@
+{% from "_estimateur.html" import tip, chrono_text with context %}
+{% from "_coach_macros.html" import session_body with context %}
+<section class="card" id="seances">
+  <div class="card-head">
+    <h2>Bibliothèque de séances {{ tip("Toutes les séances que le coach peut te proposer, par famille, au premier palier et au plus haut, avec tes allures, ta FC et ta vitesse de montée. Dans le plan, elles tournent d'une semaine à l'autre (un tour complet avant toute répétition) et chaque séance a une seconde proposition au même rôle, à choisir dans Cette semaine.") }}</h2>
+  </div>
+  {% for f in library %}
+  <details class="coach-week" {% if loop.first %}open{% endif %}>
+    <summary><span class="strong">{{ f.family }}</span> <span class="muted small">· {{ f.why }}</span></summary>
+    <ul class="coach-sessions-list">
+      {% for x in f.sessions %}
+      <li><span class="coach-day">{{ x.minutes }} min</span><div><b>{{ x.label }}</b>{% if x.gain_m %} <span class="muted small">· D+ {{ x.gain_m | int }} m</span>{% endif %}{{ session_body(x, false) }}</div></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+</section>

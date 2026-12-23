@@ -84,3 +84,25 @@
   </div>
 </form>
 {%- endmacro %}
+
+{% macro effort_link(e) -%}
+  <a class="act-name" href="/sorties/{{ e.activity_id }}" title="{{ e.name or 'Sans nom' }}"><span data-short-date="{{ e.date }}"></span></a>
+{%- endmacro %}
+
+{% macro confidence_block(c) %}{% if c %}
+  <p class="small confidence">Confiance <b class="confidence-{{ {'élevée': 'high', 'moyenne': 'medium'}.get(c.level, 'low') }}">{{ c.level }}</b> {{ tip("Indice tiré de règles générales, pas de tes seuls chiffres : chaque point défavorable (forte extrapolation de distance, référence ancienne ou fortement ajustée par la FC, précision pas encore mesurable ou large sur tes courses de ce terrain, course bien plus longue que ta plus longue sortie, pentes mal couvertes par ton modèle, exposant de fatigue par défaut) baisse la confiance : aucun point, élevée ; un ou deux, moyenne ; trois et plus, faible. La confiance dit à quel point se fier à l'estimation, la fourchette dit de combien elle peut se tromper.") }} :
+    {% for r in c.reasons %}<span class="{{ 'muted' if r.good else '' }}">{{ "✓" if r.good else "•" }} {{ r.text }}</span>{{ " · " if not loop.last }}{% endfor %}</p>
+{% endif %}{% endmacro %}
+
+{% macro loa_kpi(e) %}
+    <article class="kpi">
+      <header>Limites à 95 % {{ tip("95 % de tes courses devraient finir dans cet écart autour de l'estimation (biais ± 1,96 écart-type des écarts, méthode de Bland-Altman). Une erreur moyenne faible peut cacher une course très loin de l'estimation : ces limites la montrent. Avec moins de 10 courses, l'écart-type est très incertain : les limites sont indicatives et se préciseront avec tes prochaines courses.") }}</header>
+      {% if e.sd_pct is not none %}
+      <div class="kpi-value">{{ ('%+.0f' % e.loa_low_pct) | replace('-', '−') }} à {{ ('%+.0f' % e.loa_high_pct) | replace('-', '−') }}<span class="kpi-unit">%</span></div>
+      <footer class="muted">écart-type {{ e.sd_pct | string | replace(".", ",") }} %{% if not e.loa_reliable %}, indicatif sous 10 courses{% endif %}</footer>
+      {% else %}
+      <div class="kpi-value">—</div>
+      <footer class="muted">à partir de 2 courses</footer>
+      {% endif %}
+    </article>
+{% endmacro %}

@@ -1,0 +1,96 @@
+{% from "_estimateur.html" import tip, chrono_text with context %}
+{% from "_coach_macros.html" import target_verdict, reference_notice with context %}
+<section class="card" id="echeances">
+  <div class="card-head">
+    <h2>Tes échéances {{ tip("Le calendrier du coach, séparé des courses suivies de l'estimateur. Priorité A : objectif principal, le plan entier est construit pour elle, avec un affûtage complet. B : course importante, mini-affûtage de quelques jours puis récupération. C : course de préparation, courue comme une grosse séance, juste une semaine un peu allégée.") }}</h2>
+  </div>
+  {% if cal.upcoming %}
+  <ul class="coach-races">
+    {% for r in cal.upcoming %}
+    <li class="coach-race-item">
+      <div class="coach-race-head">
+        <span class="pill priority-{{ r.priority }}" title="{{ r.priority_label }}">{{ r.priority }}</span>
+        <div>
+          <b><a href="/coach/courses/{{ r.id }}">{{ r.name }}</a></b>
+          <div class="muted small"><span data-short-date="{{ r.race_date }}"></span> · {% if r.days_left == 0 %}aujourd'hui{% elif r.days_left < 14 %}dans {{ r.days_left }} j{% else %}dans {{ r.weeks_left }} sem.{% endif %} · {{ r.priority_label | lower }} · <span class="coach-route">{{ r.route }}</span></div>
+        </div>
+        <button class="btn-ghost coach-remove" type="button" data-coach-delete="/coach/courses/{{ r.id }}/supprimer" aria-label="Retirer {{ r.name }}">Retirer</button>
+      </div>
+      <div class="coach-race-goal">
+        <form class="coach-target" data-url="/coach/courses/{{ r.id }}/objectif">
+          <label class="muted small" for="target-{{ r.id }}">Objectif</label>
+          <input id="target-{{ r.id }}" name="target" inputmode="numeric" size="8" value="{{ chrono_text(r.target_s) }}" placeholder="—">
+          <button class="btn-ghost" type="submit">Enregistrer</button>
+          <span class="small muted" role="status"></span>
+        </form>
+        <div class="small">{% if r.proposal %}<span class="muted">Proposé, à la fin du plan {{ tip("Le temps prévu le jour de la course si tu suis le plan : l'estimateur avec ta forme d'aujourd'hui (correction de l'admin comprise), déplacé de ta relation personnelle entre fitness et niveau pour la fitness que le plan te donne avant la course. Fourchette optimiste à prudent. Accepte-le comme objectif ou saisis le tien : le coach te dit s'il est trop ambitieux ou prudent.") }}</span>
+          <b data-chrono="{{ r.proposal.realistic_s }}"></b> <span class="muted">(<span data-chrono="{{ r.proposal.optimistic_s }}"></span> à <span data-chrono="{{ r.proposal.prudent_s }}"></span>{% if r.proposal.today and r.proposal.today.realistic_s != r.proposal.realistic_s %} ; avec ta forme d'aujourd'hui : <span data-chrono="{{ r.proposal.today.realistic_s }}"></span>{% endif %})</span>
+          {% if r.proposal.specificity %}<span class="muted">· dont séances spécifiques −{{ r.proposal.specificity.pct | string | replace(".", ",") }} % {{ tip("La projection par la fitness ne compte que la charge d'entraînement. Les séances spécifiques (VMA, seuil, allure de course) font progresser en plus : de 1 à 3 % selon la durée de la phase spécifique, 0,5 % par semaine de charge (ici " ~ r.proposal.specificity.weeks ~ "). Repère tiré de la littérature (Muñoz et al. 2014 : 3,6 à 5 % sur 10 km en 10 semaines de plan structuré chez des amateurs, charge comprise), pas mesuré sur tes données. Avec la charge seule : " ~ chrono_text(r.proposal.load_only.realistic_s) ~ ".") }}</span>{% endif %}
+          {% if r.target_s != r.proposal.realistic_s %}<button class="btn-ghost" type="button" data-accept="/coach/courses/{{ r.id }}/objectif" data-value="{{ r.proposal.realistic_s }}">Accepter</button>{% else %}<span class="muted">· accepté</span>{% endif %}
+          {% else %}<span class="muted">estimation impossible</span>{% endif %}</div>
+        {% if r.target_verdict %}<div class="small">Ton objectif : {{ target_verdict(r.target_verdict) }}</div>{% endif %}
+        {{ reference_notice(r.reference_check) }}
+        {% if r.projection %}{% set p = r.projection %}
+        <div class="small coach-projection">Enregistré lundi, pour la courbe {{ tip("Le temps prévu calculé chaque lundi et gardé tel quel pour suivre son évolution semaine après semaine (courbe ci-dessous), sans l'effet des séances spécifiques. Une VMA testée ou une course courue depuis lundi n'y entre qu'au lundi suivant : le temps proposé au-dessus, lui, est recalculé à chaque ouverture. Le temps de l'estimateur avec ta forme du dimanche soir (correction de l'admin comprise), déplacé de ta relation personnelle entre fitness et niveau pour la fitness que le plan te donne au plus haut des 2 semaines avant la course (l'affûtage garde ce niveau et retire la fatigue). Recalculé chaque lundi. La fraîcheur du jour J n'est pas comptée.") }} : <b data-chrono="{{ p.realistic_s }}"></b> <span class="muted">(<span data-chrono="{{ p.optimistic_s }}"></span> à <span data-chrono="{{ p.prudent_s }}"></span>)</span>
+          <div class="muted">{% if p.fitness_race is not none %}fitness {{ p.fitness_now | string | replace(".", ",") }} le <span data-short-date="{{ p.form_day }}"></span>, {{ p.fitness_race | string | replace(".", ",") }} prévue au plus haut avant la course ; avec la forme du moment : <span data-chrono="{{ p.current_s }}"></span>{% else %}course après la course principale : forme du moment maintenue{% endif %}</div>
+        </div>
+        {% if r.predictions | length > 1 %}
+        <div class="chart chart-small coach-pred-chart" id="chart-race-{{ r.id }}" data-target="{{ r.target_s or '' }}" role="img" aria-label="Temps prévu de {{ r.name }} semaine après semaine"></div>
+        <script type="application/json" id="chart-race-{{ r.id }}-data">{{ r.predictions | tojson }}</script>
+        {% endif %}
+        {% endif %}
+        {% if r.target_review %}{% set t = r.target_review %}
+        <p class="small notice">Depuis {{ t.weeks }} semaines, le temps prévu le jour J est plus {{ "lent" if t.slower else "rapide" }} que ton objectif ({{ "+" if t.pct > 0 }}{{ t.pct }} % la dernière semaine{% if t.since %}, après {{ t.since }}{% endif %}). Objectif proposé : <b data-chrono="{{ t.target_s }}"></b>.
+          <span class="aid-actions"><button class="btn-ghost" type="button" data-accept="/coach/courses/{{ r.id }}/objectif" data-value="{{ t.target_s }}">Prendre cet objectif</button><button class="btn-ghost" type="button" data-keep="/coach/courses/{{ r.id }}/garder">Garder le mien</button></span></p>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if cal.main and cal.main.priority != "A" %}<p class="small muted">Aucune course A : le plan vise ta prochaine course, {{ cal.main.name }}, et intègre les suivantes.</p>{% endif %}
+  {% else %}
+  <p class="muted">Aucune course à venir : le coach te propose un <a href="?vue=semaine">maintien de forme</a>. Ajoute une course pour qu'il prépare un plan vers elle.</p>
+  {% endif %}
+
+  <h3>Ajouter une course</h3>
+  <form class="coach-race" data-url="/coach/courses">
+    {% if tracked_races %}
+    <div class="filters">
+      <label class="filter">Reprendre une course suivie
+        <select name="prefill" class="select">
+          <option value="">—</option>
+          {% for t in tracked_races %}<option value="{{ t.id }}" data-race="{{ {'name': t.name, 'race_date': t.race_date, 'gpx_id': t.gpx_id, 'distance_m': t.distance_m, 'gain_m': t.gain_m, 'target': chrono_text(t.target_s)} | tojson | forceescape }}">{{ t.name }}</option>{% endfor %}
+        </select></label>
+    </div>
+    {% endif %}
+    <div class="filters">
+      <label class="filter">Nom <input name="name" maxlength="120" required placeholder="ex. Trail du Vercors"></label>
+      <label class="filter">Date <input name="race_date" type="date" required min="{{ today }}"></label>
+      <label class="filter">Priorité
+        <select name="priority" class="select">
+          {% for k, label in priorities.items() %}<option value="{{ k }}" {% if k == "A" and not cal.main %}selected{% elif k == "B" and cal.main %}selected{% endif %}>{{ k }} : {{ label }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <div class="filters">
+      <label class="filter">Parcours
+        <select name="source" class="select">
+          {% for g in gpx_recent %}<option value="{{ g.id }}">GPX : {{ g.name }}</option>{% endfor %}
+          <option value="distance" selected>Distance et D+</option>
+        </select></label>
+      <span class="coach-road">
+        <label class="filter">Distance (km) <input name="distance_km" inputmode="decimal"></label>
+        <label class="filter">D+ (m) <input name="gain_m" inputmode="numeric" placeholder="0"></label>
+      </span>
+      <label class="filter">Objectif (facultatif) <input name="target" inputmode="numeric" placeholder="proposé ensuite"></label>
+    </div>
+    <p class="small muted">Pour un trail, importe d'abord le GPX dans <a href="/estimateur#trail">l'estimateur</a> : il apparaît ensuite dans la liste des parcours.</p>
+    <div class="aid-actions">
+      <button class="btn-primary" type="submit">Ajouter au calendrier</button>
+      <span class="small muted" role="status"></span>
+    </div>
+  </form>
+
+  {% if cal.past %}
+  <p class="small muted">Courses passées du calendrier : {% for r in cal.past %}{{ r.priority }} {{ r.name }} (<span data-short-date="{{ r.race_date }}"></span>){{ ", " if not loop.last }}{% endfor %}.</p>
+  {% endif %}
+</section>

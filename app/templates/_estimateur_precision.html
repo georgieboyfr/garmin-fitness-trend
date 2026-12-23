@@ -1,0 +1,123 @@
+{% from "_estimateur.html" import tip, loa_kpi with context %}
+<section class="card" id="precision">
+  <div class="card-head">
+    <h2>Précision sur tes courses passées</h2>
+  </div>
+  <p class="small">{% set s1, s2 = validation.split, trail_validation.split %}
+    Les réglages de l'estimateur (fenêtres, exposants, arrêts, ajustement par la FC) ont été choisis en le rejouant sur tes courses jusqu'au <span data-short-date="{{ s1.tuned_until }}"></span> : sur ces courses, l'erreur est flatteuse. {{ tip("Choisir une méthode parce qu'elle colle le mieux à des courses, puis mesurer son erreur sur ces mêmes courses, donne une erreur trop optimiste (surajustement), surtout avec peu de courses. Les réglages sont désormais figés : les courses courues ensuite, et surtout les prédictions de tes courses suivies enregistrées avant le départ, mesurent la vraie précision.") }}
+    <b>Vraie précision</b> :
+    {% if ahead %}{{ ahead.mae_pct | string | replace(".", ",") }} % d'erreur sur {{ ahead.n }} course{{ "s" if ahead.n > 1 }} suivie{{ "s" if ahead.n > 1 }}, prédite{{ "s" if ahead.n > 1 }} avant le départ{% if ahead.sd_pct is not none %} (95 % entre {{ ('%+.0f' % ahead.loa_low_pct) | replace('-', '−') }} et {{ ('%+.0f' % ahead.loa_high_pct) | replace('-', '−') }} %{% if not ahead.loa_reliable %}, indicatif{% endif %}){% endif %}{% else %}pas encore de course suivie courue avec une prédiction enregistrée avant le départ{% endif %}
+    {%- if s1.fresh or s2.fresh %} ; rejeu des courses suivantes : {% if s1.fresh %}route {{ s1.fresh.mae_pct | string | replace(".", ",") }} % ({{ s1.fresh.n }}){% endif %}{% if s1.fresh and s2.fresh %}, {% endif %}{% if s2.fresh %}trail {{ s2.fresh.mae_pct | string | replace(".", ",") }} % ({{ s2.fresh.n }}){% endif %}{% endif %}.</p>
+  <p class="small muted">Mesurée sans correction.{% if factors.road != 1 or factors.trail != 1 %} Correction en vigueur : route {{ ('%+.1f' % ((factors.road - 1) * 100)) | replace('-', '−') | replace('.', ',') }} %, trail {{ ('%+.1f' % ((factors.trail - 1) * 100)) | replace('-', '−') | replace('.', ',') }} %.{% endif %} La correction proposée se règle dans <a href="/admin">l'admin</a>.</p>
+  <h3>Route {{ tip("L'estimateur route est rejoué sur chacune de tes courses route confirmées, avec uniquement les sorties jusqu'à la veille (forme de la veille), puis comparé à ton temps réel (temps écoulé). Écart positif : estimation trop lente. L'erreur moyenne est la moyenne des écarts en valeur absolue ; le biais, leur moyenne signée. La colonne « Exposant personnel » montre ce qu'aurait donné l'exposant calé sur tes meilleurs efforts route des 2 années précédant la course.") }}</h3>
+  {% if v.used %}
+  <section class="kpis">
+    <article class="kpi">
+      <header>Erreur moyenne</header>
+      <div class="kpi-value">{{ v.used.mae_pct | string | replace(".", ",") }}<span class="kpi-unit">%</span></div>
+      <footer class="muted">{{ v.used.n }} course{{ "s" if v.used.n > 1 }} route</footer>
+    </article>
+    <article class="kpi">
+      <header>Biais</header>
+      <div class="kpi-value">{{ ('%+.1f' % v.used.bias_pct) | replace('-', '−') | replace('.', ',') }}<span class="kpi-unit">%</span></div>
+      <footer class="muted">{{ "estimation trop lente" if v.used.bias_pct > 0 else "estimation trop rapide" if v.used.bias_pct < 0 else "sans biais" }}</footer>
+    </article>
+    <article class="kpi">
+      <header>Dans la fourchette</header>
+      <div class="kpi-value">{{ v.used.within }}<span class="kpi-unit">/ {{ v.used.n }}</span></div>
+      <footer class="muted">entre optimiste et prudent</footer>
+    </article>
+    {{ loa_kpi(v.used) }}
+    <article class="kpi">
+      <header>Avec ton exposant personnel</header>
+      <div class="kpi-value">{% if v.personal %}{{ v.personal.mae_pct | string | replace(".", ",") }}<span class="kpi-unit">%</span>{% else %}—{% endif %}</div>
+      {% if v.personal %}<footer class="muted">biais {{ ('%+.1f' % v.personal.bias_pct) | replace('-', '−') | replace('.', ',') }} %</footer>{% endif %}
+    </article>
+  </section>
+  {% endif %}
+  {% if v.races %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Course</th><th>Distance</th><th>D+</th><th>Réel</th><th>Estimé la veille</th><th>Écart</th><th>Fourchette</th><th>Exposant personnel</th><th>Référence</th></tr></thead>
+      <tbody>
+        {% for r in v.races %}
+        <tr>
+          <td><a class="act-name" href="/sorties/{{ r.activity_id }}">{{ r.name or "Sans nom" }}</a> <span class="muted" data-short-date="{{ r.date }}"></span></td>
+          <td data-num="{{ r.distance_km }}" data-dec="1" data-unit="km"></td>
+          <td data-num="{{ r.gain_m }}" data-unit="m"></td>
+          <td class="strong" data-chrono="{{ r.actual_s }}"></td>
+          {% if r.estimate %}
+          <td data-chrono="{{ r.estimate.realistic_s }}"></td>
+          <td><span class="delta {{ 'down' if r.error_pct > 0 else 'up' }}">{{ ('%+.1f' % r.error_pct) | replace('-', '−') | replace('.', ',') }} %</span></td>
+          <td class="muted">{{ "oui" if r.within else "non" }}</td>
+          <td class="muted">{% if r.personal_s %}<span data-chrono="{{ r.personal_s }}"></span> ({{ ('%+.1f' % r.personal_error_pct) | replace('-', '−') | replace('.', ',') }} %, k {{ "%.3f" | format(r.personal_k) | replace(".", ",") }}){% endif %}</td>
+          <td class="muted">{{ r.estimate.reference.label }}, <span data-short-date="{{ r.estimate.reference.date }}"></span></td>
+          {% else %}
+          <td colspan="5" class="muted">pas d'effort route dans les 6 mois précédents</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Aucune course route confirmée. Valide tes courses dans <a href="/admin">l'admin</a> pour mesurer la précision de l'estimateur.</p>
+  {% endif %}
+
+  {% set tv = trail_validation %}
+  <h3 id="precision-trail">Trail {{ tip("L'estimateur trail est rejoué sur chacune de tes courses trail confirmées : sa propre trace sert de GPX (altitude retenue pour le D+ de la sortie, baromètre ou MNT), avec uniquement les sorties jusqu'à la veille (niveau route, modèle allure-pente sur la période choisie en haut de page, exposant de fatigue, part d'arrêt de tes courses précédentes). Le temps total estimé, arrêts compris, est comparé à ton temps réel (temps écoulé), car c'est lui qui compte en course. Pour diagnostic, l'écart en mouvement compare le temps de course estimé hors arrêts à ton temps en mouvement. Écart positif : estimation trop lente.") }}</h3>
+  {% if tv.total %}
+  <section class="kpis">
+    <article class="kpi">
+      <header>Erreur moyenne</header>
+      <div class="kpi-value">{{ tv.total.mae_pct | string | replace(".", ",") }}<span class="kpi-unit">%</span></div>
+      <footer class="muted">{{ tv.total.n }} course{{ "s" if tv.total.n > 1 }} trail, temps total</footer>
+    </article>
+    <article class="kpi">
+      <header>Biais</header>
+      <div class="kpi-value">{{ ('%+.1f' % tv.total.bias_pct) | replace('-', '−') | replace('.', ',') }}<span class="kpi-unit">%</span></div>
+      <footer class="muted">{{ "estimation trop lente" if tv.total.bias_pct > 0 else "estimation trop rapide" if tv.total.bias_pct < 0 else "sans biais" }}</footer>
+    </article>
+    <article class="kpi">
+      <header>Dans la fourchette</header>
+      <div class="kpi-value">{{ tv.total.within }}<span class="kpi-unit">/ {{ tv.total.n }}</span></div>
+      <footer class="muted">entre optimiste et prudent</footer>
+    </article>
+    {{ loa_kpi(tv.total) }}
+    <article class="kpi">
+      <header>En mouvement</header>
+      <div class="kpi-value">{% if tv.moving %}{{ tv.moving.mae_pct | string | replace(".", ",") }}<span class="kpi-unit">%</span>{% else %}—{% endif %}</div>
+      {% if tv.moving %}<footer class="muted">biais {{ ('%+.1f' % tv.moving.bias_pct) | replace('-', '−') | replace('.', ',') }} %, hors arrêts</footer>{% endif %}
+    </article>
+  </section>
+  {% endif %}
+  {% if tv.races %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Course</th><th>Distance</th><th>D+</th><th>Temps réel</th><th>Estimé la veille</th><th>Écart</th><th>Fourchette</th><th>Arrêts réels / estimés</th><th>En mouvement</th><th>Fatigue</th></tr></thead>
+      <tbody>
+        {% for r in tv.races %}
+        <tr>
+          <td><a class="act-name" href="/sorties/{{ r.activity_id }}">{{ r.name or "Sans nom" }}</a> <span class="muted" data-short-date="{{ r.date }}"></span></td>
+          <td data-num="{{ r.distance_km }}" data-dec="1" data-unit="km"></td>
+          <td data-num="{{ r.gain_m }}" data-unit="m"></td>
+          <td class="strong" {% if r.elapsed_s %}data-chrono="{{ r.elapsed_s }}"{% endif %}></td>
+          {% if r.estimate %}
+          <td data-chrono="{{ r.estimate.realistic_s }}"></td>
+          <td>{% if r.error_pct is not none %}<span class="delta {{ 'down' if r.error_pct > 0 else 'up' }}">{{ ('%+.1f' % r.error_pct) | replace('-', '−') | replace('.', ',') }} %</span>{% endif %}</td>
+          <td class="muted">{% if r.within is not none %}{{ "oui" if r.within else "non" }}{% endif %}</td>
+          <td class="muted">{% if r.elapsed_s and r.moving_s %}<span data-duration="{{ r.elapsed_s - r.moving_s }}"></span>{% else %}—{% endif %} / <span data-duration="{{ r.estimate.stops_s }}"></span></td>
+          <td class="muted">{% if r.moving_s %}<span data-chrono="{{ r.moving_s }}"></span>{% if r.moving_error_pct is not none %} ({{ ('%+.1f' % r.moving_error_pct) | replace('-', '−') | replace('.', ',') }} %){% endif %}{% endif %}</td>
+          <td class="muted">{% if r.estimate.fatigue_applies %}{{ "%.2f" | format(r.estimate.fatigue.value) | replace(".", ",") }}{% else %}—{% endif %}</td>
+          {% else %}
+          <td colspan="6" class="muted">{{ r.reason }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Aucune course trail confirmée. Valide tes courses dans <a href="/admin">l'admin</a> pour mesurer la précision de l'estimateur trail.</p>
+  {% endif %}
+</section>

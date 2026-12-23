@@ -1,0 +1,30 @@
+{% from "_estimateur.html" import tip with context %}
+<section class="card" id="pente">
+  <div class="card-head">
+    <h2>Allure selon la pente {{ tip("Ton modèle allure-pente personnel, calé sur tes sorties de la période choisie en haut de page ({{ month_labels[months] }}) : dans chaque sortie, ta vitesse sur chaque pente (tranches de 2 %, pente lissée sur 50 m) est comparée à ta vitesse sur le plat de la même sortie, ce qui neutralise l'intensité (footing ou séance). Facteur 2 = deux fois plus de temps que sur le plat pour la même distance. Ce n'est pas un effort strictement égal : c'est ta façon habituelle de courir les pentes, marche en forte montée et retenue en descente comprises. La courbe pointillée est celle de Strava, qui sert à la VAP : l'effort à chaque pente, calé sur la FC de millions de sorties.") }}</h2>
+  </div>
+  {% if model %}
+  <p class="small muted">{{ model.activities }} sorties du <span data-short-date="{{ model.start }}"></span> au <span data-short-date="{{ model.day }}"></span> ·
+    allures calculées à ton allure habituelle sur le plat (<span data-pace="{{ model.flat_pace_s_km }}"></span>).</p>
+  <div class="chart" id="chart-grade" role="img" aria-label="Facteur de temps selon la pente, ton modèle comparé à Strava"></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Pente</th><th>Ton facteur</th><th>Ton allure</th><th>Vit. verticale</th><th>Strava</th><th>Allure Strava</th></tr></thead>
+      <tbody>
+        {% for r in model_table %}
+        <tr {% if r.grade == 0 %}class="is-best"{% endif %}>
+          <td>{{ ('%+d' % r.grade) | replace('-', '−') if r.grade else "0" }} %</td>
+          <td class="strong">×{{ "%.2f" | format(r.factor) | replace(".", ",") }}</td>
+          <td data-pace="{{ r.pace_s_km }}"></td>
+          <td>{% if r.vertical_mh %}<span data-num="{{ r.vertical_mh }}" data-unit="m/h"></span>{% else %}—{% endif %}</td>
+          <td class="muted">×{{ "%.2f" | format(r.strava) | replace(".", ",") }}</td>
+          <td class="muted" data-pace="{{ r.strava_pace_s_km }}"></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Pas assez de sorties avec un profil d'altitude sur la période ({{ month_labels[months] }}).</p>
+  {% endif %}
+</section>

@@ -1,0 +1,66 @@
+{% from "_estimateur.html" import tip, race_context, effort_link, confidence_block with context %}
+<section class="card">
+  <div class="card-head">
+    <h2>Route {{ tip("Formule de Riegel : temps visé = temps de référence × (distance visée / distance de référence) puissance k. L'exposant k vaut 1,06, la valeur standard : plus il est élevé, plus on ralentit quand la distance s'allonge. Ton exposant personnel, calé sur tes meilleurs efforts route, est plus élevé mais se trompait davantage sur tes courses passées. Chacun de tes meilleurs efforts route des {{ weeks }} dernières semaines (3 km et plus, 20 min et plus) est extrapolé à la distance visée : l'estimation la plus rapide est retenue, car un effort d'entraînement n'est pas toujours à fond. Chaque effort est d'abord ramené à ta forme du jour : son temps est corrigé de l'évolution de ta vitesse à FC égale depuis sa date (droite FC / vitesse sur 12 mois), ce qui compte même sans séance rapide récente. La fourchette s'élargit quand la distance visée s'éloigne de la distance de référence.") }}</h2>
+  </div>
+  <form class="filters" method="get">
+    <input type="hidden" name="weeks" value="{{ weeks }}"><input type="hidden" name="months" value="{{ months }}">
+    <label class="filter">Distance (km)
+      <input name="distance" inputmode="decimal" value="{{ query.distance }}" placeholder="ex. 15" required>
+    </label>
+    <label class="filter">D+ (m, facultatif)
+      <input name="gain" inputmode="numeric" value="{{ query.gain }}" placeholder="0">
+    </label>
+    <button class="btn-primary" type="submit">Estimer</button>
+  </form>
+
+  {% if estimate %}
+  {% set e = estimate %}
+  <div class="estimate">
+    <div class="estimate-main">
+      <span class="muted">Réaliste</span>
+      <span class="estimate-time" data-chrono="{{ e.realistic_s }}"></span>
+      <span data-pace="{{ e.realistic_pace_s_km }}"></span>
+    </div>
+    <div class="estimate-range">
+      <div><span class="muted">Optimiste</span> <b data-chrono="{{ e.optimistic_s }}"></b> <span class="muted" data-pace="{{ e.optimistic_pace_s_km }}"></span></div>
+      <div><span class="muted">Prudent</span> <b data-chrono="{{ e.prudent_s }}"></b> <span class="muted" data-pace="{{ e.prudent_pace_s_km }}"></span></div>
+    </div>
+  </div>
+  <p class="small muted">
+    {{ ('%g' % (e.distance_m / 1000)) | replace('.', ',') }} km
+    {% if e.gain_m %} avec <span data-num="{{ e.gain_m }}" data-unit="m"></span> de D+, soit <span data-num="{{ e.equivalent_m / 1000 }}" data-dec="1" data-unit="km"></span> sur le plat {{ tip("Chaque mètre de D+ compte comme environ 6 m de plat en plus (coût énergétique de Minetti pour une montée à 5 %) ; la descente est comptée comme du plat. Approximation grossière en attendant ton modèle allure-pente personnel.") }}{% endif %}
+    · calé sur ton meilleur {{ e.reference.label }} récent ({% if e.reference.kind == "distance" %}<span data-chrono="{{ e.reference.time_s }}"></span>{% else %}<span data-num="{{ e.reference.distance_m / 1000 }}" data-dec="2" data-unit="km"></span>{% endif %}, {{ effort_link(e.reference) }}{% if e.reference.adjust_pct %}, ajusté de {{ ('%+.1f' % e.reference.adjust_pct) | replace('-', '−') | replace('.', ',') }} % à ton aérobie du jour {{ tip("Ton efficacité (vitesse à FC 150, droite FC / vitesse sur 12 mois) a changé depuis cet effort : son temps est ramené à ta forme d'aujourd'hui. Négatif : tu cours plus vite à FC égale qu'à l'époque.") }}{% endif %})
+    {% if e.fallback %}· aucun effort route en {{ weeks }} semaines : références des 6 derniers mois{% endif %}
+    {% if e.correction %}· corrigé de {{ ('%+.1f' % e.correction.pct) | replace('-', '−') | replace('.', ',') }} % (calibration activée dans <a href="/admin">l'admin</a>){% endif %}
+  </p>
+  {{ confidence_block(e.confidence) }}
+  {{ race_context(road_context) }}
+  {% elif query.distance %}
+  <p class="muted">Pas d'estimation possible : aucun effort route de 3 km ou plus sur les 6 derniers mois, ou distance invalide.</p>
+  {% endif %}
+
+  {% if table %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Distance</th><th>Optimiste</th><th>Réaliste</th><th>Prudent</th><th>Allure cible</th><th>Référence</th></tr></thead>
+      <tbody>
+        {% for r in table %}
+        <tr>
+          <td><a href="?distance={{ '%g' % (r.distance_m / 1000) }}">{{ r.label }}</a></td>
+          <td class="muted" data-chrono="{{ r.optimistic_s }}"></td>
+          <td class="strong" data-chrono="{{ r.realistic_s }}"></td>
+          <td class="muted" data-chrono="{{ r.prudent_s }}"></td>
+          <td data-pace="{{ r.realistic_pace_s_km }}"></td>
+          <td>{{ r.reference.label }}, {{ effort_link(r.reference) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% set x = personal_exponent %}
+  <p class="small muted">Exposant standard de Riegel (1,06)
+    {%- if x.personal %} ; ton exposant personnel, pour comparaison : {{ "%.3f" | format(x.value) | replace(".", ",") }} ({{ x.n }} efforts route de {{ x.range_km[0] | string | replace(".", ",") }} à {{ x.range_km[1] | string | replace(".", ",") }} km sur 2 ans){% endif %}.
+    {% if validation.used %}Erreur moyenne de {{ validation.used.mae_pct | string | replace(".", ",") }} % sur tes {{ validation.used.n }} courses route passées (<a href="#precision">détail</a>).{% else %}Précision non encore mesurée : aucune course route confirmée.{% endif %}</p>
+  {% endif %}
+</section>

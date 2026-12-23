@@ -1,0 +1,80 @@
+{% from "_estimateur.html" import tip, chrono_text with context %}
+{% from "_coach_macros.html" import session_body, choice_line, done_line, strength_text, session_pills, race_day, period_line, next_week_card, bilan_card, maintenance_card with context %}
+{% if maintenance %}{{ maintenance_card(maintenance) }}{% endif %}
+{% if bilan %}{{ bilan_card(bilan) }}{% endif %}
+{% if week %}
+{% set w = week %}
+<section class="card" id="semaine">
+  <div class="card-head">
+    <h2>Cette semaine {{ tip("La semaine du plan, calculée le lundi : elle ne bouge pas au fil de tes sorties (un changement de disponibilités, de période ou de course la recalcule). Tes sorties synchronisées sont rapprochées des séances prévues, le même jour d'abord, sinon à 1 jour près : rien à saisir. Une séance non faite n'est jamais rattrapée, la suite du plan en tient compte.") }}</h2>
+    <span class="muted small">semaine du <span data-short-date="{{ w.monday }}"></span> · {{ w.phase }}{% if w.kind not in ("charge", w.phase) %} ({{ w.kind }}){% endif %}</span>
+  </div>
+
+  {% for r in week_races %}{{ race_day(r) }}{% endfor %}
+
+  {% set t = w.today_session %}
+  <section class="coach-today{% if t and t.status == 'faite' %} is-done{% endif %}" id="aujourdhui">
+    <h3>Aujourd'hui{% if t %} : {{ t.label }}{% if t.minutes %} · {{ t.minutes }} min{% endif %}{% if t.load and not t.done %} <span class="muted small">· charge ≈ {{ t.load }}</span>{% endif %}{{ session_pills(t) }}{% if t.status == "faite" %} <span class="state-good strong">· faite ✓</span>{% endif %}{% else %} : repos{% endif %}</h3>
+    <p class="small">{{ w.today_why }}</p>
+    {% if t %}{% if t.done %}{{ done_line(t.done, false, t) }}{% else %}{{ session_body(t, false) }}{{ choice_line(t) }}{% endif %}{% endif %}
+    {% if w.today_weekday in w.strength_days %}<p class="small muted">Et 15 à 20 min de renforcement aujourd'hui.</p>{% endif %}
+  </section>
+
+  <section class="kpis coach-kpis">
+    <article class="kpi"><header>Séances faites</header>
+      <div class="kpi-value">{{ w.done.sessions }} / {{ w.planned.sessions }}</div>
+      <footer class="muted">{{ w.done.runs }} sortie{{ "s" if w.done.runs > 1 }} en tout{% if w.extra %}, dont {{ w.extra | length }} en plus{% endif %}</footer></article>
+    <article class="kpi"><header>Temps {{ tip("Temps en mouvement de tes sorties de la semaine, face aux minutes prévues (une course B ou C comprise, hors séances optionnelles).") }}</header>
+      <div class="kpi-value">{{ w.done.minutes }} <span class="small">min</span></div>
+      <footer class="muted">prévu {{ w.planned.minutes }} min</footer></article>
+    <article class="kpi"><header>Charge {{ tip("HRSS, comme sur la page Forme : 100 = une heure au seuil.") }}</header>
+      <div class="kpi-value">{{ w.done.load }}</div>
+      <footer class="muted">prévue {{ w.planned.load }}</footer></article>
+    {% if w.planned.gain_m or w.done.gain_m %}
+    <article class="kpi"><header>D+</header>
+      <div class="kpi-value">{{ w.done.gain_m }} <span class="small">m</span></div>
+      <footer class="muted">prévu {{ w.planned.gain_m | int }} m</footer></article>
+    {% endif %}
+  </section>
+
+  {% if w.key and w.key.type != "course" %}
+  <p class="coach-key"><span class="pill priority-B">séance clé</span> <b>{{ w.key.day | capitalize }} : {{ w.key.label }}</b>{% if w.key.status == "faite" %} <span class="state-good">· faite ✓</span>{% elif w.key.status == "passée" %} <span class="muted">· pas faite cette fois</span>{% endif %}<br><span class="small muted">{{ w.key_reason }}</span></p>
+  {% endif %}
+  {% if w.skip %}
+  <p class="small">Si le temps manque {{ tip("Le coach garde la séance clé, la sortie longue et les courses. Les séances optionnelles sautent d'abord, puis les footings, du plus court au plus long. Rien n'est rattrapé ensuite.") }} : saute {% for s in w.skip %}{{ "d'abord " if loop.first and not loop.last }}{{ "puis " if not loop.first }}le {{ s.label | lower }} du {{ s.day }} ({{ s.minutes }} min){{ ", " if not loop.last }}{% endfor %}.</p>
+  {% endif %}
+  {% for n in w.adjust %}<p class="small notice coach-event">{{ n.text }} {{ tip("Réajustement tiré du bilan de la semaine dernière : tes réponses (semaine chargée, libre, fatigue) et ta forme réelle. Les séances manquées ne sont jamais rattrapées.") }}</p>{% endfor %}
+  {% for e in w.periods %}{{ period_line(e) }}{% endfor %}
+  {% for e in w.events %}<p class="small muted coach-event">Récupération de {{ e.name }} jusqu'au <span data-short-date="{{ e.until }}"></span> : ni séance dure ni sortie longue.</p>{% endfor %}
+
+  <ul class="coach-sessions-list coach-days">
+    {% for d in w.days %}
+    <li class="{{ 'is-today' if d.is_today }}{{ ' muted' if d.date < today and not d.sessions and not d.extra }}{{ ' is-race-day' if d.sessions | selectattr('type', 'equalto', 'course') | list }}">
+      <span class="coach-day">{{ d.day }}{% if d.is_today %} <span class="pill priority-A">aujourd'hui</span>{% endif %} <span class="muted small" data-short-date="{{ d.date }}"></span></span>
+      <div>
+        {% for x in d.sessions %}
+        <div class="coach-day-session status-{{ {"faite": "done", "à venir": "next", "aujourd'hui": "today", "passée": "past"}[x.status] }}">
+          <b>{{ x.label }}</b>{% if x.minutes %} · {{ x.minutes }} min{% endif %}{% if x.load and not x.done %} <span class="muted small">· charge ≈ {{ x.load }}</span>{% endif %}{{ session_pills(x) }}
+          {% if x.status == "faite" %}<span class="state-good strong"> · faite ✓</span>{% elif x.status == "passée" %}<span class="muted small"> · pas faite, pas de rattrapage</span>{% endif %}
+          {% if x.done %}{{ done_line(x.done, false, x) }}{% if x.note %}<div class="small muted">{{ x.note[:1] | upper }}{{ x.note[1:] }}.</div>{% endif %}
+          {% elif x.status != "passée" %}{{ session_body(x, false) }}{{ choice_line(x) }}{% endif %}
+        </div>
+        {% endfor %}
+        {% for e in d.extra %}{{ done_line(e, true) }}{% endfor %}
+        {% if not d.sessions and not d.extra %}<span class="muted small">Repos</span>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if w.strength %}<p class="small muted">Renforcement {{ tip("Hors course à pied, non compté dans la charge. Jamais la veille d'une séance dure, d'une sortie longue ou d'une course.") }} : {{ strength_text(w) }}.</p>{% endif %}
+  {% if monotony %}{% set mo = monotony %}
+  <p class="small {{ 'notice' if mo.high_last or mo.high_planned else 'muted' }}">Monotonie {{ tip("Indicateur de Foster : la charge moyenne des 7 jours divisée par son écart-type, repos compris. Il monte quand tous les jours se ressemblent (même sortie, même charge, pas de jour vraiment facile ni de repos), ce qui est associé aux maladies et à la lassitude au-delà d'un seuil propre à chacun. Le coach te compare à toi-même : alerte au-delà de ta borne haute (Q3 + 1,5 × l'écart interquartile de tes semaines courues de l'année).") }} : {% if mo.last is not none %}semaine dernière {{ mo.last | string | replace(".", ",") }}{% endif %}{% if mo.planned is not none %}{{ " · " if mo.last is not none }}cette semaine prévue {{ mo.planned | string | replace(".", ",") }}{% endif %} · tes semaines habituelles {{ mo.usual[0] | string | replace(".", ",") }} à {{ mo.usual[1] | string | replace(".", ",") }}.{% if mo.high_last %} Tes jours se ressemblaient beaucoup la semaine dernière : alterne franchement facile et dur, ou garde un vrai jour de repos.{% elif mo.high_planned %} La semaine prévue est très uniforme : n'hésite pas à choisir l'autre proposition d'une séance pour varier.{% endif %}</p>
+  {% endif %}
+</section>
+{% if next_week %}{{ next_week_card(next_week) }}{% endif %}
+<p class="small muted"><a href="?vue=plan">{{ "Les prochaines semaines" if maintenance else "Tout le plan jusqu'à la course" }}</a></p>
+{% else %}
+<section class="card">
+  <p>{% if cal.upcoming %}Aucune semaine à afficher : le plan n'a pas pu être construit.{% else %}Pas assez de sorties pour construire une semaine : ajoute une course dans <a href="?vue=echeances">Échéances</a> ou renseigne tes disponibilités.{% endif %}</p>
+</section>
+{% endif %}

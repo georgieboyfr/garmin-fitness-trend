@@ -1,0 +1,90 @@
+{% from "_estimateur.html" import tip, chrono_text with context %}
+{% from "_coach_macros.html" import target_verdict, predicted, plan_weeks, maintenance_card with context %}
+{% if plan and plan.maintenance %}
+{{ maintenance_card(plan, true) }}
+<section class="card" id="plan">
+  <div class="card-head">
+    <h2>Les {{ plan.weeks | length }} prochaines semaines {{ tip("Recalculées à chaque ouverture à partir de ta forme réelle : une séance manquée n'est jamais rattrapée. Un test facultatif de temps en temps (5 km, ou une montée connue en trail) donne un repère sans dossard ; le résultat entre tout seul dans tes meilleurs efforts.") }}</h2>
+    <span class="muted small">{{ "trail" if plan.trail else "route" }}{% if plan.long_usual %} · sortie longue habituelle {{ plan.long_usual }} min{% endif %}</span>
+  </div>
+  <div class="chart chart-small" id="chart-maintenance" role="img" aria-label="Fitness prévue face à ta plage" data-low="{{ plan.band.low if plan.band else '' }}" data-high="{{ plan.band.high if plan.band else '' }}"></div>
+  <script type="application/json" id="maintenance-series">{{ plan.series | tojson }}</script>
+  {% if plan.capacity_limited %}<p class="small notice">Tes disponibilités limitent la charge : {{ plan.capacity_min }} min par semaine sur tes {{ plan.days | length }} jours retenus, de quoi tenir une fitness d'environ {{ plan.capacity_fitness | string | replace(".", ",") }}.</p>{% endif %}
+  {{ plan_weeks(plan) }}
+</section>
+{% if suggestions %}
+<section class="card" id="envie">
+  <div class="card-head"><h2>Envie de courir une course ? {{ tip("Le temps de l'estimateur avec ta forme d'aujourd'hui (correction de l'admin comprise). Une distance est cohérente avec ta forme, sans préparation, quand ta plus longue sortie des 8 dernières semaines atteint les deux tiers de sa durée. Au-delà, ajoute la course dans Échéances : le coach prépare le plan." ~ (" En trail, le D+ suit ton D+ par km habituel sur tes sorties trail." if plan.trail else "")) }}</h2></div>
+  <ul class="coach-suggestions">
+    {% for x in suggestions %}
+    <li class="{{ 'strong' if x.suggested }}">{{ (x.distance_m / 1000) | round(1) | string | replace(".0", "") | replace(".", ",") }} km{% if x.gain_m %} et {{ x.gain_m | int }} m D+{% endif %} : <span data-chrono="{{ x.realistic_s }}"></span> <span class="muted">(<span data-chrono="{{ x.optimistic_s }}"></span> à <span data-chrono="{{ x.prudent_s }}"></span>)</span> · {% if x.ready %}<span class="state-good">cohérent avec ta forme</span>{% if x.suggested %} <span class="pill priority-B">suggéré</span>{% endif %}{% else %}<span class="muted">à préparer : sortie longue de {{ x.need_min }} min</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% elif plan %}
+{% set main = cal.main %}
+<section class="card" id="plan">
+  <div class="card-head">
+    <h2>Ton plan {{ tip("Plan recalculé à chaque ouverture, à rebours depuis la course : affûtage (une semaine sous 1 h 30 de course, deux au-delà), puis phases spécifique, développement et foncier selon le temps qui reste, avec un cycle de 3 semaines de charge et 1 allégée (−30 %). La charge fait monter ta fitness (page Forme) d'au plus +5 par semaine, sans dépasser de plus de 10 % ton pic des 12 derniers mois, dans la limite de tes disponibilités. 80/20 : une séance de qualité par semaine (deux à partir de 5 séances), jamais à côté d'une autre séance dure ni de la sortie longue. Les durées viennent de ta charge par heure, mesurée sur tes sorties.") }}</h2>
+  </div>
+  <h3 class="coach-glance-title">Tes courses</h3>
+  <ul class="coach-plan-races">
+    {% for r in cal.upcoming if r.race_date <= main.race_date %}
+    <li class="coach-banner{% if r is sameas main %} is-main{% endif %}">
+      <span class="pill priority-{{ r.priority }}">{{ r.priority }}</span>
+      <div>
+        <b><a href="/coach/courses/{{ r.id }}">{{ r.name }}</a></b> · <span data-short-date="{{ r.race_date }}"></span> · {% if r.days_left == 0 %}aujourd'hui{% elif r.days_left < 14 %}dans {{ r.days_left }} jours{% else %}dans {{ r.weeks_left }} semaines{% endif %}
+        <div class="muted small">{{ predicted(r) }}{% if r.target_s %} · objectif <b data-chrono="{{ r.target_s }}"></b>{% if r.target_verdict %} {{ target_verdict(r.target_verdict) }}{% endif %}{% else %} · objectif <a href="?vue=echeances">à fixer</a>{% endif %} · {% if r is sameas main %}le plan est construit pour elle{% elif r.priority == "B" %}mini-affûtage, puis récupération{% else %}courue comme une grosse séance{% endif %}</div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if plan.nuance_warning %}<p class="small notice">{{ plan.nuance_warning }} {{ tip("Ta nuance reste appliquée : le coach le dit une fois, c'est toi qui choisis. Elle se change dans Disponibilités et habitudes, Ton plan.") }}</p>{% elif plan.options.nuance %}<p class="small muted">Nuance : {{ nuances[plan.options.nuance] | lower }}, appliquée une semaine de charge sur deux.</p>{% endif %}
+  {% set c = plan.continue %}
+  {% set week_load = plan.weeks | selectattr("kind", "equalto", "charge") | map(attribute="planned_load") | max if plan.weeks | selectattr("kind", "equalto", "charge") | list else none %}
+  <details class="coach-glance" data-remember="coach-glance" open>
+  <summary><h3 class="coach-glance-title">Le plan en un coup d'œil {{ tip("Comparé à « sans plan » : tu continues avec ta charge moyenne d'une période passée aussi longue que le plan (12 à 52 semaines), sans affûtage. Même modèle que la page Forme (fitness sur 6 semaines, fatigue sur une semaine), mêmes chiffres de départ.") }}</h3></summary>
+  <section class="kpis coach-kpis">
+    <article class="kpi state-{{ 'good' if plan.race_form_zone in ('fresh', 'transition') else 'warn' }}"><header>Fraîcheur le jour J {{ tip("La fraîcheur (fitness moins fatigue, comme sur la page Forme), rapportée à ta fitness pour valoir quel que soit ton volume : de 5 à 25 %, frais et prêt pour une course. C'est elle qui fait la performance du jour : l'affûtage échange un peu de fitness contre beaucoup de fraîcheur.") }}</header>
+      <div class="kpi-value">{{ plan.race_form_pct }} %</div>
+      <footer class="muted">{{ plan.race_form_label | lower }} · sans plan : {{ c.race_form_pct }} %, {{ c.race_form_label | lower }}</footer></article>
+    <article class="kpi state-{{ 'good' if plan.race_fitness >= c.race_fitness else 'warn' }}"><header>Fitness le jour J {{ tip("La fitness du matin de la course, après l'affûtage. Sans plan : ta charge moyenne des dernières semaines (autant que le plan en compte, tes pics de charge ramenés à la normale) prolongée jusqu'à la course.") }}</header>
+      <div class="kpi-value">{{ plan.race_fitness | string | replace(".", ",") }}</div>
+      <footer class="muted">aujourd'hui {{ plan.start_fitness | string | replace(".", ",") }}, au plus haut {{ plan.peak_fitness | string | replace(".", ",") }} · sans plan : {{ c.race_fitness | string | replace(".", ",") }} (moyenne de tes {{ c.weeks }} dernières semaines)</footer></article>
+  </section>
+  {% if plan.readiness %}
+  <h3 class="coach-glance-title">Prêt pour le jour J {{ tip("Ce que tu fais aujourd'hui (tes 8 dernières semaines pleines), ce que le plan te fait faire d'ici la course, et ce que la course demande quand c'est mesurable.") }}</h3>
+  <div class="table-wrap">
+    <table class="data coach-ready">
+      <thead><tr><th></th><th>Tes 8 dernières semaines</th><th>Avec le plan</th><th>La course demande</th></tr></thead>
+      <tbody>
+        {% for r in plan.readiness %}
+        <tr>
+          <td>{{ r.label }} {{ tip(r.why) }}</td>
+          <td>{{ r.now | string | replace(".0", "") | replace(".", ",") }} {{ r.unit }}</td>
+          <td class="strong {{ 'state-good' if r.ok or (r.need is none and r.better) }}">{{ r.plan | string | replace(".0", "") | replace(".", ",") }} {{ r.unit }}{% if r.better %} ↑{% endif %}</td>
+          <td class="muted">{% if r.need is not none %}{{ r.need | string | replace(".0", "") }} {{ r.unit }}{% if r.ok %} ✓{% endif %}{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if plan.history %}{% set h = plan.history %}{% set charge = plan.weeks | selectattr("kind", "equalto", "charge") | list %}
+  <p class="small muted">Tes hausses passées {{ tip("Les périodes de 8 semaines où ta fitness a gagné au moins 5 points, sans compter les courses, et sans tes pics de charge (une semaine bien au-dessus de tes semaines habituelles de l'année, comme un séjour en montagne). Le plan reprend leur mélange : la part du temps facile, soutenu et en séance fixe la charge que peut porter ton temps disponible, et une part de sorties soutenues.") }} ({{ h.periods }} périodes de 8 semaines) : {{ h.runs_per_week | string | replace(".", ",") }} sorties, {{ h.weekly_min }} min et {{ h.weekly_load }} de charge par semaine ; {{ (h.time_share.easy * 100) | round | int }} % du temps facile, {{ (h.time_share.steady * 100) | round | int }} % soutenu, {{ (h.time_share.hard * 100) | round | int }} % dans des séances.{% if charge %} Le plan, semaine de charge médiane : {{ (charge | map(attribute="minutes") | sort | list)[charge | length // 2] }} min et {{ (charge | map(attribute="planned_load") | sort | list)[charge | length // 2] }} de charge, {{ plan.steady_runs }} sorties soutenues d'ici la course.{% endif %}</p>
+  {% endif %}
+  <div class="chart chart-small" id="chart-plan" role="img" aria-label="Fitness et fraîcheur jusqu'à la course, avec et sans le plan"></div>
+  <script type="application/json" id="plan-series">{{ plan.series | tojson }}</script>
+  </details>
+  {% if plan.capacity_limited %}
+  <p class="small notice">Tes disponibilités limitent la charge : {{ plan.capacity_min }} min par semaine sur tes {{ plan.days | length }} jours retenus, de quoi tenir une fitness d'environ {{ plan.capacity_fitness | string | replace(".", ",") }}. Pour progresser davantage, allonge un jour ou ajoute une séance.</p>
+  {% endif %}
+  <p class="small muted">Charge par heure {% if plan.rates.personal %}mesurée sur tes sorties des 12 derniers mois{% else %}par défaut (pas assez de sorties avec FC){% endif %} : {{ plan.rates.easy | round | int }} en endurance, {{ plan.rates.quality | round | int }} en séance (HRSS par heure, 100 = une heure au seuil).</p>
+  {{ plan_weeks(plan) }}
+</section>
+{% else %}
+<section class="card">
+  <p>{% if cal.upcoming %}Aucune course A dans ton calendrier : donne la priorité A à ton objectif principal dans <a href="?vue=echeances">Échéances</a> pour que le coach construise un plan vers elle.{% else %}Pas assez de sorties pour construire une semaine : ajoute une course dans <a href="?vue=echeances">Échéances</a> ou renseigne tes disponibilités.{% endif %}</p>
+</section>
+{% endif %}
