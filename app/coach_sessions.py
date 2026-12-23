@@ -23,6 +23,12 @@ EVE_EASY_MAX = 30               # ... et 30 min pour le dernier avant la course
 OPTIONAL_EASY_MIN = 45          # footing optionnel, quand la semaine n'a pas d'autre footing
 OPTIONAL_EASY_MAX = 60          # footing optionnel : une heure au plus (au-delà, une sortie longue)
 OPTIONAL_TAPER_MIN = 30         # footing optionnel en semaine d'affûtage
+LONG_MAX_SHARE = {False: 0.5, True: 0.6}   # sortie longue : au plus la moitié de la semaine (60 % en
+                                # trail), dès 3 séances ; au-delà, elle mange les footings
+SECOND_QUALITY_EASY_MIN = 60    # du semi à l'ultra : une seconde séance seulement s'il reste, en plus
+                                # de la sortie longue, au moins 2 footings de 30 min
+BACK_TO_BACK_S = 5 * 3600       # trail d'au moins 5 h : week-ends enchaînés en phase spécifique
+BACK_TO_BACK_FACTOR = 1.6       # le footing de la veille de la sortie longue, allongé
 NO_DOWNHILL_WEEKS = 3           # pas de descente travaillée dans les 3 semaines avant la course
 STRENGTH = {"foncier": 2, "développement": 2, "spécifique": 1, "allégée": 1,
             "maintien": 1, "reprise": 1, "vitesse": 1, "route longue": 1, "trail": 1}
@@ -59,9 +65,10 @@ def _race_session(race: dict, main: bool = True) -> dict:
             "gain_m": race.get("gain_m") or 0}
 
 
-def _pick_day(candidates, long_day, picked, kind, race_wd, habit_by_day, hills: bool):
+def _pick_day(candidates, long_day, picked, kind, race_wd, habit_by_day, hills: bool, needed: float = 0):
     """Jour d'une séance de qualité : jamais à côté de la sortie longue, d'une autre séance dure ou
-    de la course ; séance en côte sur le jour d'une habitude vallonnée, les autres ailleurs ; en
+    de la course ; d'abord un jour assez long pour la séance entière (needed, min), le plus long à
+    défaut ; séance en côte sur le jour d'une habitude vallonnée, les autres ailleurs ; en
     semaine de course, le rappel 3 jours avant, sinon 4, et 2 en dernier recours : les deux
     derniers jours restent faciles, pour la fraîcheur (remarque de Greg du 4 novembre 2026)."""
     hilly = {wd for wd, h in habit_by_day.items() if h.get("hilly")}
@@ -76,7 +83,7 @@ def _pick_day(candidates, long_day, picked, kind, race_wd, habit_by_day, hills: 
         if kind == "course":
             return ({3: 0, 4: 1, 2: 2}.get(race_wd - d["weekday"], 3), -d["weekday"])
         avoid = (d["weekday"] not in hilly) if hills else (d["weekday"] in habit_by_day)
-        return avoid, d["weekday"]
+        return -min(d["max_min"], needed), avoid, d["weekday"]
     return min(ok, key=key)
 
 
@@ -225,11 +232,12 @@ class _WeekBuilder:
     def __init__(self, week: dict, days: list[dict], load: float, rates: dict, race: dict, paces: dict,
                  habits: list[dict], lthr: float | None, week_in_phase: int, long_override: int | None,
                  cal: dict | None, n_steady: int, long_cap: float | None, max_quality: int,
-                 nuance: str | None, weeks_left: int | None):
+                 nuance: str | None, weeks_left: int | None, phase_weeks: int | None = None):
         self.week, self.load, self.rates, self.race = week, load, rates, race
         self.phase, self.kind = week["phase"], week["kind"]
         self.week_in_phase, self.max_quality, self.nuance = week_in_phase, max_quality, nuance
         self.long_override, self.long_cap, self.n_steady = long_override, long_cap, n_steady
+        self.phase_weeks, self.eve = phase_weeks, None      # eve : veille d'un week-end enchaîné
         self.no_down = weeks_left is not None and weeks_left <= NO_DOWNHILL_WEEKS
         self.short = paces.get("race_kind") in SHORT_KINDS
         self.pre_taper = bool(week.get("pre_taper"))
@@ -339,21 +347,24 @@ class _WeekBuilder:
         for rank in range(self._quality_count()):
             avoid = self.q_sessions[0]["type"] if self.q_sessions else None
             proto = wk.quality(*where, rank, self.trail, self.week_in_phase, self.paces, 999, self.nuance,
-                               self.no_down, avoid)
+                               self.no_down, avoid, self.phase_weeks)
             d = _pick_day(pool, self.long_day, placed, self.kind, self.race_wd, self.habit_by_day,
-                          proto["type"] in HILL_TYPES)
+                          proto["type"] in HILL_TYPES, proto["minutes"])
             if d is None:
                 break
             q = wk.quality(*where, rank, self.trail, self.week_in_phase, self.paces, d["max_min"],
-                           self.nuance, self.no_down, avoid)
+                           self.nuance, self.no_down, avoid, self.phase_weeks)
             ideal = ideal_session(proto, q, d)
             q = self._like_usual(q, d)
             cost = (q["minutes"] * (self.rates["quality"] if q["hard"] else self.rates["easy"])
                     / self.rates["easy"])
             if rank > 0 and self.budget - self.total_min + cost > QUALITY_MAX_SHARE * self.budget:
                 break                                   # une seule séance : la seconde mangerait la semaine
+            if (rank > 0 and not self.short
+                    and self.total_min - cost - self._long_target() < SECOND_QUALITY_EASY_MIN):
+                break                                   # courses longues : le volume facile d'abord
             alt = wk.alternative(*where, rank, self.trail, self.week_in_phase, self.paces, d["max_min"], q,
-                                 self.no_down)
+                                 self.no_down, avoid)
             if alt:
                 q["alt"] = self._like_usual(alt, d)
             if ideal:
@@ -367,6 +378,20 @@ class _WeekBuilder:
             self.total_min -= cost
         return [d for d in others if d not in placed]
 
+    def _long_target(self) -> float:
+        """Durée visée par la sortie longue de la semaine (avant ce que les séances laissent)."""
+        if not self.long_day:
+            return 0.0
+        wanted = self.long_cap if self.long_cap and self.kind == "charge" else LONG_SHARE * self.budget
+        return min(self.long_day["max_min"], wanted, self._long_ceiling())
+
+    def _long_ceiling(self) -> float:
+        """Part de la semaine que la sortie longue ne dépasse pas, dès 3 séances ; une sortie allongée
+        (réglage du coureur) y échappe."""
+        if len(self.usable) < 3 or self.long_override:
+            return math.inf
+        return LONG_MAX_SHARE[self.trail] * self.budget
+
     def _size_long_run(self, easy_days: list[dict]):
         """Variante et durée de la sortie longue, la plus longue de la semaine ; ce sont les footings
         qui sautent. Trop peu de temps : son jour devient un jour de footing."""
@@ -377,13 +402,16 @@ class _WeekBuilder:
             easy_days.append(self.long_day)
             self.long_day = None
             return
-        variant = wk.long_variant(self.phase, kind, self.trail, self.week_in_phase, self.no_down)
+        variant = wk.long_variant(self.phase, kind, self.trail, self.week_in_phase, self.no_down,
+                                  self.paces.get("race_kind"))
+        if self.pre_taper and variant == "allure":
+            variant = "classique"
         # une semaine de charge sur deux, la sortie longue finit en allure soutenue (choix de Greg)
         self.steady = (kind == "charge" and self.week["index"] % 2 == 0 and len(self.q_sessions) < 2
                        and self.max_quality > 0
                        and not self.pre_taper
-                       and variant not in ("progressive", "spécifique", "variations"))
-        if len(self.q_sessions) >= 2 and variant in ("progressive", "variations"):
+                       and variant not in ("progressive", "spécifique", "variations", "allure"))
+        if len(self.q_sessions) >= 2 and variant in ("progressive", "variations", "allure"):
             variant = "vallonnée" if self.trail else "classique"   # deux séances : elle reste facile
         self.variant = variant
         # en semaine de charge, elle vise le palier suivant de sa progression (le jour et la charge de
@@ -392,9 +420,10 @@ class _WeekBuilder:
             wanted = self.long_cap
         else:
             wanted = max(LONG_SHARE * self.budget, self.total_min / 2)
-        cap = min(day_max, wanted, self.total_min)
+        cap = min(day_max, wanted, self.total_min, self._long_ceiling())
         if self.long_override and self.long_override > day_max and not self.bonus_day:
-            cap = min(self.long_override, self.total_min)      # allongée : prise sur les footings
+            # allongée : prise sur les footings, mais il en reste un
+            cap = min(self.long_override, self.total_min - (MIN_EASY_MIN if easy_days else 0))
         if self.long_cap:
             cap = min(cap, self.long_cap)                      # progression de la sortie longue
         minutes = self.level = max(MIN_EASY_MIN, wk.floor5(cap))     # palier atteint cette semaine
@@ -420,14 +449,33 @@ class _WeekBuilder:
         if len(self.q_sessions) >= 2 or self.pre_taper:
             self.n_steady = 0                           # deux séances : le reste en endurance (polarisé)
         last = max((d["weekday"] for d in easy_days), default=None)
+        shares = self._back_to_back(easy_days, per_easy, min_easy)
         for i, d in enumerate(easy_days):
-            minutes = max(min_easy, wk.floor5(min(d["max_min"], per_easy + 2.5)))
+            minutes = max(min_easy, wk.floor5(min(d["max_min"], shares.get(d["weekday"], per_easy) + 2.5)))
             if taper:
                 # semaine de course : footings courts, le dernier avant la course plus court encore
                 eve = self.kind == "course" and d["weekday"] == last
                 minutes = min(minutes, EVE_EASY_MAX if eve else TAPER_EASY_MAX)
             self._add_easy_run(d, i, minutes, is_last=i == len(easy_days) - 1)
         return per_easy
+
+    def _back_to_back(self, easy_days: list[dict], per_easy: float, min_easy: float) -> dict[int, float]:
+        """Trail d'au moins 5 h, une semaine de charge spécifique sur deux : le footing de la veille de
+        la sortie longue s'allonge, les autres raccourcissent d'autant (même temps total). Courir sur
+        des jambes fatiguées sans sortie unique démesurée : usage des entraîneurs d'ultra, pas une
+        preuve d'étude. {jour : minutes}, vide sinon ; le jour enchaîné est noté dans self.eve."""
+        if not (self.trail and self.kind == "charge" and self.phase == "spécifique" and self.long_day
+                and (self.race.get("duration_s") or 0) >= BACK_TO_BACK_S and self.week_in_phase % 2 == 0):
+            return {}
+        eve = next((d for d in easy_days if d["weekday"] == self.long_day["weekday"] - 1), None)
+        if not eve or eve["weekday"] in self.easy_wd:
+            return {}
+        others = [d for d in easy_days if d is not eve]
+        long_eve = min(eve["max_min"], per_easy * BACK_TO_BACK_FACTOR if others else per_easy,
+                       self.total_min - min_easy * len(others))
+        self.eve = eve["weekday"]
+        rest = (self.total_min - long_eve) / len(others) if others else 0
+        return {eve["weekday"]: long_eve} | {d["weekday"]: rest for d in others}
 
     def _add_easy_run(self, d: dict, i: int, minutes: int, is_last: bool):
         """Un footing, varié : vallonné et plat en alternance en trail (tous vallonnés en phase
@@ -457,6 +505,9 @@ class _WeekBuilder:
             s["label"] = f"{s['label']} : {habit['name']}"
             s["description"] += (" Ta sortie habituelle en version courte." if shorter
                                  else " Garde ta sortie habituelle, à allure facile.")
+        if weekday == self.eve:
+            s["description"] += (" Week-end enchaîné : la sortie longue de demain se courra sur des jambes "
+                                 "déjà fatiguées, comme en fin de course. Reste très facile.")
         self.sessions.append({"weekday": weekday, **s, "key": False,
                               "habit": habit["name"] if habit else None})
 
@@ -497,7 +548,7 @@ def build_week(week: dict, days: list[dict], load: float, rates: dict, race: dic
                habits: list[dict], lthr: float | None, week_in_phase: int,
                long_override: int | None = None, cal: dict | None = None, n_steady: int = 0,
                long_cap: float | None = None, max_quality: int = 2, nuance: str | None = None,
-               weeks_left: int | None = None) -> dict:
+               weeks_left: int | None = None, phase_weeks: int | None = None) -> dict:
     """Séances d'une semaine pour une charge visée : sortie longue, qualité, footings, prises dans
     le catalogue de coach_workouts et variées d'une semaine à l'autre. Durées rondes (5 min) ; un
     footing dure au moins MIN_EASY_MIN, sinon un jour de footing saute. long_override : sortie
@@ -509,7 +560,7 @@ def build_week(week: dict, days: list[dict], load: float, rates: dict, race: dic
     descente travaillée (fatigue neuromusculaire des descentes, jusqu'à 48 h et plus). Chaque jour
     optionnel garde une sortie, optionnelle ; jours de renforcement suggérés (strength_days)."""
     return _WeekBuilder(week, days, load, rates, race, paces, habits, lthr, week_in_phase, long_override,
-                        cal, n_steady, long_cap, max_quality, nuance, weeks_left).build()
+                        cal, n_steady, long_cap, max_quality, nuance, weeks_left, phase_weeks).build()
 
 
 def place_test(built: dict, trail: bool, paces: dict, rates: dict, test: dict | None = None,

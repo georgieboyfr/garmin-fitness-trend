@@ -462,11 +462,12 @@ def race_splits(cfg, race: dict, today: date, data: dict, dem=None) -> dict | No
 
 # ---------- temps prévu le jour J (étape 5) ----------
 
-def race_fitness_in_plan(plan: dict | None, race: dict) -> float | None:
+def race_fitness_in_plan(plan: dict | None, race: dict, today: date | None = None) -> float | None:
     """Fitness projetée par le plan pour une course : la plus haute des RACE_FITNESS_DAYS jours
     avant elle dans la simulation jour par jour. L'affûtage garde le niveau construit et retire la
     fatigue (Bosquet 2007) : la baisse de fitness des derniers jours n'est pas une perte de niveau.
-    None si la course est au-delà du plan (après la course principale)."""
+    today : jours passés ignorés (à l'approche de la course, une fitness déjà redescendue n'est pas un
+    acquis). None si la course est au-delà du plan (après la course principale)."""
     if not plan or not plan.get("series"):
         return None
     race_day = date.fromisoformat(race["race_date"])
@@ -477,6 +478,8 @@ def race_fitness_in_plan(plan: dict | None, race: dict) -> float | None:
     if eve < first:
         return plan.get("start_fitness")
     since = (race_day - timedelta(days=RACE_FITNESS_DAYS)).isoformat()
+    if today:
+        since = min(max(since, today.isoformat()), eve)
     return max(p["fitness"] for p in plan["series"] if since <= p["date"] <= eve)
 
 
@@ -699,10 +702,18 @@ def plan_for(cfg, race: dict, today: date, data: dict, availability: list[dict],
     duration, distance, gain = full["duration_s"], full["distance_m"], full["gain_m"]
     trail_race = coach_plan.is_trail({**race, "distance_m": distance, "gain_m": gain})
     # allure moyenne de course : sans objet en trail, où le dénivelé la fausse
-    paces = {**_paces(physio_now),
-             "race": duration / distance * 1000 if duration and distance and not trail_race else None,
+    # allure de course des séances : l'objectif, mais jamais plus vite que le haut de la fourchette de
+    # l'estimateur avec la forme du moment (reach_s) ; recalculée chaque lundi, elle s'en rapproche
+    reach = race.get("reach_s")
+    capped = bool(duration and reach and duration < reach and not trail_race)
+    pace_s = reach if capped else duration
+    paces = {**_paces(physio_now), "race_capped": capped,
+             "race": pace_s / distance * 1000 if pace_s and distance and not trail_race else None,
              "race_kind": coach_plan.race_kind({**race, "distance_m": distance, "gain_m": gain})}
     kept = _kept_habits(habits)
     side = [race_facts(cfg, r, data) for r in others or []]
-    return coach_plan.build_plan(full, today, data["acts"], availability, max_sessions, kept, paces,
+    plan = coach_plan.build_plan(full, today, data["acts"], availability, max_sessions, kept, paces,
                                  data.get("lthr"), options, side, data.get("confirmed") or ())
+    if plan:
+        plan["pace_reach_s"] = round(reach) if capped and distance else None
+    return plan

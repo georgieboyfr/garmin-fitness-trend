@@ -22,7 +22,7 @@ DEFAULT_EASY_VAM = 300          # m de D+ par heure en endurance, à défaut de 
 RISE_DAYS = 56                  # fenêtre de 8 semaines
 RISE_MIN = 5.0                  # hausse de fitness d'au moins 5 points
 RISE_MIN_PERIODS = 2            # au moins 2 périodes, sinon le 80/20 par défaut
-CONTINUE_WEEKS = 12             # « sans plan » : charge moyenne des semaines pleines passées, autant
+CONTINUE_WEEKS = 12             # « sans plan » : charge typique des semaines pleines passées, autant
 CONTINUE_MAX_WEEKS = 52         # que le plan en compte, entre 12 et 52
 SPIKE_WEEKS = 52                # pics de charge : semaines comparées aux 52 précédentes
 SPIKE_MIN_WEEKS = 8
@@ -99,22 +99,22 @@ def planned_by_day(weeks: list[dict], rates: dict) -> dict:
 
 def simulate(state: dict, weeks: list[dict], rates: dict, today: date, race_date: date,
              baseline: dict | None = None) -> dict:
-    """Plan : séances prévues à partir d'aujourd'hui. Comparaison « sans plan » : la charge moyenne
-    des 12 dernières semaines pleines, celle qui entretient la fitness actuelle, sans affûtage ;
-    semaine médiane de ces semaines, pour la régularité."""
+    """Plan : séances prévues à partir d'aujourd'hui. Comparaison « sans plan » : la semaine typique
+    des dernières semaines pleines (moyenne de leur moitié centrale), prolongée sans affûtage ; pas
+    la moyenne de toutes, que quelques grosses semaines tirent vers le haut."""
     planned = planned_by_day(weeks, rates)
     start = date.fromisoformat(weeks[0]["monday"])
     out = run_model(state, start, race_date, today, lambda d: planned.get(d.isoformat(), 0.0))
-    # « sans plan » : la charge moyenne d'une période aussi longue que le plan (12 semaines au moins,
+    # « sans plan » : la semaine typique d'une période aussi longue que le plan (12 semaines au moins,
     # 52 au plus), pour ne pas prolonger un été en montagne sur tout un hiver
     n = min(CONTINUE_MAX_WEEKS, max(CONTINUE_WEEKS, len(weeks)))
     base = state["daily"] if baseline is None else baseline       # charge par jour, sans l'exceptionnel
     weeks_load = [sum(base.get(start - timedelta(weeks=w, days=-i), 0.0) for i in range(7))
                   for w in range(1, n + 1)]
-    mean = sum(weeks_load) / n
-    out["continue"] = run_model(state, start, race_date, today, lambda d: mean / 7)
-    out["continue"]["weekly_load"] = round(mean)
-    out["continue"]["median_week"] = round(median(weeks_load))
+    middle = sorted(weeks_load)[n // 4:n - n // 4]
+    typical = sum(middle) / len(middle)
+    out["continue"] = run_model(state, start, race_date, today, lambda d: typical / 7)
+    out["continue"]["weekly_load"] = round(typical)
     out["continue"]["weeks"] = n
     return out
 

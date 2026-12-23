@@ -81,7 +81,7 @@ document.querySelectorAll(".coach-pred-chart").forEach((box) => {
     series: [
       { name: "Fitness, plan", type: "line", symbol: "none", lineStyle: { width: 3, color: t.accent },
         itemStyle: { color: t.accent }, data: pts.map((p) => p.fitness) },
-      { name: "Fitness, sans plan (ta moyenne)", type: "line", symbol: "none",
+      { name: "Fitness, sans plan (ta semaine typique)", type: "line", symbol: "none",
         lineStyle: { width: 2, type: "dashed", color: t.accent }, itemStyle: { color: t.accent },
         data: pts.map((p) => p.continue_fitness) },
       { name: "Fraîcheur, plan", type: "line", symbol: "none", lineStyle: { width: 3, color: t.series[2] },

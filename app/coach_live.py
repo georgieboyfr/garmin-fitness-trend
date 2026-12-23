@@ -65,9 +65,11 @@ class Coach:
         self.availability = coach.effective_availability(self.profile["availability"], self.inferred)
         self.unread = queries.unread_run_days(conn)
         self._weeks: dict[str, dict | None] = {}
+        self._today_plan: list | None = None
         self._summaries: dict[str, dict] = {}
         self._slopes: dict[date, dict] = {}
         self._checks: dict = {}
+        self._reach: dict = {}
 
     # ---------- plan ----------
 
@@ -119,6 +121,8 @@ class Coach:
         others = [r for r in cal["upcoming"] if r["id"] != main["id"]] + [
             r for r in cal["past"]
             if (day - date.fromisoformat(r["race_date"])).days <= coach_plan.RECOVERY_LOOKBACK_DAYS]
+        if main.get("target_s") and "reach_s" not in main:
+            main = {**main, "reach_s": self.reach(main, day)}
         check = self.reference_check(main, day)
         options = {"ramp_pct": self.profile["ramp_pct"], "long_extension": self.profile["long_extension"],
                    "periods": self.profile["periods"], "start": coach.plan_start(main, cal["past"]),
@@ -129,6 +133,16 @@ class Coach:
         plan = coach.plan_for(self.cfg, main, day, self.data, self.availability,
                               self.profile["max_sessions"], self.habits, physio_now, options, others)
         return coach_plan.apply_choices(plan, self.choices)
+
+    def reach(self, race: dict, day: date) -> float | None:
+        """Le mieux que l'estimateur donne avec la forme de la veille du lundi (haut de la fourchette) :
+        les séances à allure de course ne vont pas plus vite, même pour un objectif ambitieux."""
+        form_day = coach_plan.monday(day) - timedelta(days=1)
+        key = (race.get("id"), form_day)
+        if key not in self._reach:
+            estimate = coach.proposed_target(self.cfg, race, form_day, self.data, self.factors, self.dem)
+            self._reach[key] = estimate["optimistic_s"] if estimate else None
+        return self._reach[key]
 
     def maintenance_on(self, day: date, cal: dict, physio_now: dict, adjust=()) -> dict:
         """Maintien de forme sans course à venir : récupération de la dernière course d'abord,
@@ -234,20 +248,33 @@ class Coach:
         today_est = coach.proposed_target(self.cfg, race, self.today, self.data, self.factors, self.dem)
         if not today_est:
             return None
-        monday_ = coach_plan.monday(self.today)
-        plan = self.week_plan(monday_)
+        # plan d'aujourd'hui, pas celui figé lundi : une séance manquée depuis ne compte pas
+        plan = self.plan_today()
         # effet des séances spécifiques, en plus de la projection par la fitness (qui ne voit que la
         # charge) : seulement pour la course que le plan prépare
         main = self.main_on(self.today)
         effect = coach.specificity_effect(plan, race) if main and main["id"] == race.get("id") else None
         fitness_now = tracked.fitness_on(self.data["acts"], self.today)
-        fitness_race = coach.race_fitness_in_plan(plan, race)
+        fitness_race = coach.race_fitness_in_plan(plan, race, self.today)
         p = coach.projected(today_est, fitness_now, fitness_race, self.slope(self.today)["value"])
         base = {k: p[k] for k in ("optimistic_s", "realistic_s", "prudent_s")} | {
             "today": today_est, "fitness_now": round(fitness_now, 1) if fitness_now is not None else None,
             "fitness_race": round(fitness_race, 1) if fitness_race is not None else None,
             "in_plan": fitness_race is not None}
-        return coach.with_specificity(base, effect)
+        out = coach.with_specificity(base, effect)
+        cont = (plan or {}).get("continue")
+        if cont and main and main["id"] == race.get("id"):
+            # sans plan : la semaine typique prolongée, ni séances spécifiques ni affûtage
+            out["without_s"] = coach.projected(today_est, fitness_now, cont["race_fitness"],
+                                               self.slope(self.today)["value"])["realistic_s"]
+        return out
+
+    def plan_today(self) -> dict | None:
+        """Plan recalculé avec les sorties jusqu'à aujourd'hui (réajustement du lundi compris)."""
+        if self._today_plan is None:
+            self._today_plan = [self.plan_on(self.today, None,
+                                             [self.adjust_for(coach_plan.monday(self.today))])]
+        return self._today_plan[0]
 
     def slope(self, day: date) -> dict:
         if day not in self._slopes:

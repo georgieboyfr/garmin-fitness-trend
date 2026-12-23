@@ -522,6 +522,8 @@ def test_key_sessions_make_a_full_round_before_repeating():
         types = [x["type"] for w in plan["weeks"] if w["phase"] == phase and w["kind"] == "charge"
                  for x in w["sessions"] if x["hard"] and x["type"] != "course"]
         catalog = len(cp.wk.QUALITY[(phase, True)])
+        if phase == "spécifique":
+            catalog -= 1                    # pas de descente travaillée dans les 3 dernières semaines
         head = types[:catalog]
         assert len(set(head)) == len(head), (phase, types)          # aucune répétition avant un tour complet
     flat = {"fartlek", "vma", "pyramide", "seuil", "tempo"}
@@ -902,3 +904,57 @@ def test_target_verdict_against_the_race_day_estimate():
 def coach_target_verdict(t, p):
     from app import coach
     return coach.target_verdict(t, p)
+
+
+# ---------- contenu des séances (audit du 23 décembre 2026) ----------
+
+def _road_plan(km, race_s, kind, weeks, days, gain=0):
+    acts = [a for w in range(1, 31) for a in (
+        run(cp.monday(TODAY) - timedelta(weeks=w) + timedelta(days=k), h, m, x)
+        for k, h, m, x in ((1, 42, 50, 0.0), (3, 55, 55, 0.4), (4, 38, 45, 0.0), (6, 75, 90, 0.0)))]
+    race = {"name": "C", "race_date": (cp.monday(TODAY) + timedelta(weeks=weeks - 1, days=6)).isoformat(),
+            "distance_m": km * 1000, "gain_m": gain, "duration_s": race_s, "gpx_id": None, "priority": "A"}
+    paces = {"vma": 240.0, "threshold": 281.0, "easy": 360.0, "race_kind": kind,
+             "race": race_s / km if kind else None}
+    return cp.build_plan(race, TODAY, acts, days, None, [], paces, 170)
+
+
+FOUR = avail((1, "oui", 60), (3, "oui", 75), (4, "oui", 60), (6, "oui", 150))
+FIVE = avail((1, "oui", 75), (2, "oui", 75), (3, "oui", 75), (5, "oui", 75), (6, "oui", 180))
+
+
+def _long(w):
+    return max((s["minutes"] for s in w["sessions"] if s["type"] == "sortie longue"), default=0)
+
+
+def test_half_marathon_long_run_stays_in_proportion():
+    plan = _road_plan(21.1, 6000, "semi", 14, FOUR)
+    charge = [w for w in plan["weeks"] if w["kind"] == "charge"]
+    assert max(_long(w) for w in charge) == 120                       # 1,2 fois la course, pas 2 h 30
+    assert _long(charge[-1]) <= 0.7 * 120                             # une semaine avant : raccourcie
+    easy = ("footing", "footing vallonné", "lignes droites")
+    assert all(sum(s["type"] in easy for s in w["sessions"]) >= 2 for w in charge)   # plus de footing sauté
+    assert any("allure semi" in s["label"] for w in charge for s in w["sessions"]
+               if s["type"] == "sortie longue")
+
+
+def test_marathon_keeps_easy_volume_and_race_pace_in_long_runs():
+    plan = _road_plan(42.2, 12720, "marathon", 18, FIVE)
+    charge = [w for w in plan["weeks"] if w["kind"] == "charge" and w["monday"] > TODAY.isoformat()]
+    for w in charge:
+        hard = sum(s["minutes"] for s in w["sessions"] if s["hard"])
+        assert hard <= 0.4 * w["minutes"] and _long(w) <= 0.55 * w["minutes"], w["index"]
+        easy = [s["minutes"] for s in w["sessions"] if not s["hard"] and s["type"] != "sortie longue"]
+        assert sum(easy) >= 50, w["index"]
+    spec = [s["label"] for w in charge if w["phase"] == "spécifique" for s in w["sessions"]]
+    assert "Sortie longue à allure marathon" in spec
+
+
+def test_long_trail_links_two_days_and_works_downhill_early():
+    plan = _road_plan(60, 36000, None, 20, FIVE, gain=3500)
+    linked = [s for w in plan["weeks"] for s in w["sessions"] if "Week-end enchaîné" in s["description"]]
+    assert linked and all(s["weekday"] == 5 and not s["hard"] for s in linked)
+    assert any(s["type"] == "descente" for w in plan["weeks"] if w["phase"] == "développement"
+               for s in w["sessions"])
+    short = _road_plan(25, 12600, None, 14, FIVE, gain=1200)
+    assert not any("Week-end enchaîné" in s["description"] for w in short["weeks"] for s in w["sessions"])

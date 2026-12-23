@@ -362,6 +362,11 @@ def test_race_fitness_is_the_peak_of_the_two_weeks_before():
     assert coach.race_fitness_in_plan(plan, {"race_date": "2026-11-02"}) == 20.0     # course du lundi
     assert coach.race_fitness_in_plan(plan, {"race_date": "2027-06-01"}) is None     # au-delà du plan
     assert coach.race_fitness_in_plan(None, race) is None
+    # à l'approche de la course, une fitness déjà passée ne compte plus
+    near = {"series": [{"date": f"2026-11-0{d}", "fitness": f}
+                       for d, f in ((2, 25.0), (3, 20.0), (4, 21.0))]}
+    assert coach.race_fitness_in_plan(near, {"race_date": "2026-11-05"}) == 25.0
+    assert coach.race_fitness_in_plan(near, {"race_date": "2026-11-05"}, date(2026, 11, 3)) == 21.0
 
 
 def test_projected_time_follows_the_personal_slope():

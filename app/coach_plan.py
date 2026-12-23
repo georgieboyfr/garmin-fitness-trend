@@ -23,7 +23,6 @@ Le reste du moteur : coach_load (charge et fitness), coach_calendar (jours, cour
 coach_sessions (séances d'une semaine), coach_season (ce qui avance de semaine en semaine),
 coach_maintenance (sans course prévue). Leurs fonctions utiles ailleurs sont reprises ici.
 """
-import math
 from datetime import date, timedelta
 
 from . import coach_workouts as wk
@@ -120,6 +119,8 @@ PEAK_MARGIN = 1.10              # jamais plus de 10 % au-dessus du pic des 12 de
 PHASE_SHARES = (0.4, 0.3, 0.3)  # foncier, développement, spécifique
 SHORT_PHASE_SHARES = (0.25, 0.35, 0.4)   # foncier, développement, spécifique : plus de spécifique
 SHORT_LONG_MAX = {"5k": 90, "10k": 100}  # sortie longue au plus (Pfitzinger, Daniels : 75 à 100 min)
+SEMI_LONG = (100, 1.2, 150)     # semi : sortie longue jusqu'à 1,2 fois la durée de course, entre 100 et 150
+PRE_TAPER_LONG = 0.7            # sortie longue une semaine avant la course : −30 %
 PRE_TAPER_LOAD = 0.85           # course de moins de 2 h : dernière semaine de charge −15 %, une séance
 LONG_RACE_SHARE = 0.9           # sortie longue allongée : jusqu'à 90 % de la durée de la course
 READY_WEEKS = 8                 # « aujourd'hui » : les 8 dernières semaines pleines
@@ -187,6 +188,17 @@ def rebuilt(weeks: list[dict], drop: dict, race_date: date, race_duration_s: flo
                          "weeks_off": drop["weeks_off"], "resume": n}
 
 
+def long_ceiling(race_kind: str | None, duration_s: float | None) -> float:
+    """Sortie longue au plus (min), selon la course : 5 et 10 km par la distance, semi selon la durée
+    de course du coureur, 3 h au-delà."""
+    if race_kind in SHORT_LONG_MAX:
+        return SHORT_LONG_MAX[race_kind]
+    if race_kind == "semi" and duration_s:
+        low, share, high = SEMI_LONG
+        return min(high, max(low, share * duration_s / 60))
+    return LONG_MAX_MIN
+
+
 def _core_max(days: list[dict]) -> float:
     core = [d for d in days if d.get("status") != "optionnel"] or days
     return max(d["max_min"] for d in core)
@@ -207,7 +219,8 @@ def long_extensions(weeks: list[dict], days: list[dict], race: dict, enabled: bo
     # sinon une sur deux en comptant depuis l'affûtage ; la durée visée est celle de la course, la
     # progression de la sortie longue (build_plan) en fait des paliers
     spec = [w["index"] for w in weeks
-            if w["phase"] in ("développement", "spécifique") and w["kind"] == "charge"]
+            if w["phase"] in ("développement", "spécifique") and w["kind"] == "charge"
+            and not w.get("pre_taper")]
     roomy = [i for i in spec if _core_max(week_days(days, i)) > day_max]
     picked = roomy or sorted(spec[::-1][::2])
     return {i: wk.floor5(goal) for i in picked}
@@ -376,7 +389,7 @@ def _plan_summary(p: _Preparation, out: list[dict], sim: dict, nuance: str | Non
                          "race_form": round(cont["race_form"], 1),
                          "race_form_pct": cont_pct, "race_form_zone": cont_key,
                          "race_form_label": cont_label, "weekly_load": cont["weekly_load"],
-                         "median_week": cont["median_week"], "weeks": cont["weeks"]},
+                         "weeks": cont["weeks"]},
             "series": [{**x, "continue_fitness": c["fitness"], "continue_form": c["form"]}
                        for x, c in zip(sim["series"], cont["series"], strict=True)],
             "hill_sessions": sum(1 for x in sessions if x["type"] in HILL_TYPES and x["type"] != "rappel"),
@@ -426,7 +439,11 @@ def build_plan(race: dict, today: date, acts, availability: list[dict], max_sess
     p.rebuilt = why
     p.set_calendar(others, start, race_date)
     extended = long_extensions(weeks, p.days, race, extend)
-    long_max = SHORT_LONG_MAX.get(paces.get("race_kind"), math.inf)
+    long_max = long_ceiling(paces.get("race_kind"), race.get("duration_s"))
+    phase_weeks = {}                    # semaines de charge de chaque phase : progression des séances
+    for w in weeks:
+        if w["kind"] == "charge":
+            phase_weeks[w["phase"]] = phase_weeks.get(w["phase"], 0) + 1
     test_needed = bool(options.get("test_needed")) and not is_trail(race)
     out = []
     for w in weeks:
@@ -454,9 +471,10 @@ def build_plan(race: dict, today: date, acts, availability: list[dict], max_sess
         built = build_week(w, p.open_days(w, adj), load, p.rates, race, p.paces, habits, lthr, week_in_phase,
                            extended.get(w["index"]), p.cal,
                            0 if back else spread(w["index"], p.steady_per_week),
-                           min(p.long_step(), long_max),
+                           min(p.long_step(), long_max) * (PRE_TAPER_LONG if w.get("pre_taper") else 1),
                            max_quality=0 if back else 1 if nuance == "endurance" else 2, nuance=nuance,
-                           weeks_left=(monday(race_date) - w["monday"]).days // 7)
+                           weeks_left=(monday(race_date) - w["monday"]).days // 7,
+                           phase_weeks=phase_weeks.get(w["phase"]))
         if any(x["hard"] and x["type"] != "course" for x in built["sessions"]) or w["kind"] != "charge":
             p.phase_counts[key] = week_in_phase + 1
         notes = adjust_notes(built, adj, w["kind"], capped, p.rates)

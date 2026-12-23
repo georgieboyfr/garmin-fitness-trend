@@ -24,7 +24,9 @@ repères courants (World Athletics, TrainingPeaks, vert.run, campus.coach, u-run
 de moins de 10 s, côtes courtes de 30 s à 1 min, longues de 3 min et plus, montée continue au
 seuil, marche rapide en forte pente, descente travaillée à introduire progressivement ;
 récupération en redescendant au trot, de l'ordre de 1 à 3 fois l'effort. Variété : chaque créneau
-a plusieurs variantes, qui tournent d'une semaine à l'autre ; le palier monte à chaque tour.
+a plusieurs variantes, qui tournent d'une semaine à l'autre ; en préparation, le palier monte toutes
+les 2 semaines de charge, et l'allure de course arrive à ses plus longs blocs juste avant l'affûtage,
+quelle que soit la longueur de la phase (audit du 23 décembre 2026, section 10 du brief).
 """
 import math
 
@@ -234,7 +236,7 @@ def resize(s: dict, extra: float, p: dict) -> dict:
 
 # paliers : (répétitions, durée en min, récupération en min)
 SEUIL = [(3, 8, 2), (3, 10, 2), (2, 15, 3), (4, 10, 2), (3, 12, 3), (2, 20, 4)]
-VMA = [("30/30", 10), ("30/30", 12), ("m", 8, 400), ("m", 6, 600), ("m", 5, 800), ("m", 4, 1000)]
+VMA = [("30/30", 12), ("30/30", 18), ("m", 8, 400), ("m", 6, 600), ("m", 5, 800), ("m", 4, 1000)]
 COTES_COURTES = [8, 10, 12]                        # × 30 s
 COTES_LONGUES = [(4, 4), (5, 4), (4, 5), (3, 8)]   # × min de montée
 ALLURE = [(3, 10, 3), (3, 12, 3), (2, 20, 4), (3, 15, 3)]
@@ -243,7 +245,7 @@ VMA_REST = {400: 1.5, 600: 2.0, 800: 2.5, 1000: 3.0}   # récupération au trot,
 # le volume à allure course s'allonge au fil de la phase spécifique
 SPECIFIC = {
     "5k": [(8, 600, 1.5), (6, 800, 2), (5, 1000, 2), (4, 1200, 2.5), (3, 1600, 3)],
-    "10k": [(5, 1000, 1.5), (6, 1000, 1.5), (4, 1500, 2), (3, 2000, 2.5), (3, 3000, 3)],
+    "10k": [(5, 1000, 1.5), (6, 1000, 1.5), (4, 1500, 2), (3, 2000, 2.5), (4, 2000, 2.5)],
     "semi": [(3, 2000, 2), (4, 2000, 2), (3, 3000, 2.5), (2, 5000, 3), (3, 5000, 3)],
     "marathon": [(3, 3000, 2), (2, 5000, 3), (3, 5000, 3), (2, 8000, 4), (3, 6000, 3)],
 }
@@ -374,8 +376,10 @@ def race_pace(level: int, p: dict, compact: bool = False) -> dict:
                       target_info(RECOVERY, p)),
                  _cooldown(cool(), p)]
         return _session("allure course", f"Allure {RACE_NAMES[kind]}", steps,
-                        "L'allure du jour J, en blocs qui s'allongent au fil de la préparation : la tenir "
-                        "régulière, sans aller plus vite.")
+                        ("L'allure la plus vive à ta portée aujourd'hui, plus lente que ton objectif : elle "
+                         "est recalculée chaque lundi avec ta forme." if p.get("race_capped") else
+                         "L'allure du jour J, en blocs qui s'allongent au fil de la préparation.")
+                        + " La tenir régulière, sans aller plus vite.")
     reps, work, rest = ALLURE[min(level, len(ALLURE) - 1)]
     steps = [_warmup(warm(compact), p),
              step("work", f"{reps} × {work} min à allure course", reps * work,
@@ -414,11 +418,12 @@ def easy_steps(minutes: float, p: dict, km: bool = True) -> list[dict]:
 
 def fit(make, level: int, day_max: float) -> dict:
     """Palier le plus haut, jusqu'à `level`, dont la durée tient dans le temps du jour ; à défaut,
-    le premier palier avec un échauffement raccourci."""
-    for lv in range(level, -1, -1):
-        s = make(lv)
-        if s["minutes"] <= day_max:
-            return s
+    le plus haut qui tient avec un échauffement raccourci."""
+    for compact in (False, True):
+        for lv in range(level, -1, -1):
+            s = make(lv, compact=compact)
+            if s["minutes"] <= day_max:
+                return s
     return make(0, compact=True)
 
 
@@ -603,7 +608,7 @@ def long_run(variant: str, minutes: float, p: dict, km: bool = True, steady_fini
     au milieu, pour redescendre ensuite en endurance."""
     gain = round(p.get("easy_vam", 0) * minutes / 60, -1)
     ph = hilly(p)
-    if steady_finish and variant not in ("progressive", "spécifique", "variations"):
+    if steady_finish and variant not in ("progressive", "spécifique", "variations", "allure"):
         block = steady_finish_min(minutes)
         if variant in ("vallonnée", "descentes") or not km:
             first = round5((minutes - block) * 0.45)
@@ -626,7 +631,22 @@ def long_run(variant: str, minutes: float, p: dict, km: bool = True, steady_fini
         return _easy_session("sortie longue", "Sortie longue et fin soutenue", steps,
                              "Accélérer en fin de sortie, sans forcer : apprendre à courir vite fatigué ; "
                              "puis 10 min au calme.")
-    if variant == "progressive":
+    if variant == "allure" and p.get("race_kind") in RACE_BLOCK_SHARE and p.get("race"):
+        kind = p["race_kind"]
+        at_pace = round5(minutes * RACE_BLOCK_SHARE[kind])
+        reps = 3 if at_pace >= 45 else 2
+        block = round(at_pace / reps)
+        easy = minutes - reps * block - (reps - 1) * 5 - COOLDOWN_MIN
+        steps = easy_steps(easy, p, km) + [
+            step("work", f"{reps} × {block} min à allure {RACE_NAMES[kind]}", reps * block,
+                 target_info(RACE_ROAD, p, pace_s=p["race"], band=0.01)),
+            step("recovery", "5 min en endurance entre les blocs, sans s'arrêter", (reps - 1) * 5,
+                 target_info(EASY, p)),
+            _cooldown(cool(), p)]
+        return _easy_session("sortie longue", f"Sortie longue à allure {RACE_NAMES[kind]}", steps,
+                             "L'allure du jour J sur des jambes déjà fatiguées : la séance la plus proche de "
+                             "la course. L'occasion de tester ton ravitaillement et tes chaussures.")
+    if variant in ("progressive", "allure"):
         end = steady_finish_min(minutes)
         steps = easy_steps(minutes - end - COOLDOWN_MIN, p, km) + [
             step("work", f"{end} min en allure soutenue", end, target_info(STEADY, p)), _cooldown(cool(), p)]
@@ -702,6 +722,23 @@ def _q(make, shift: int = 0, mult: int = 1):
     return lambda lv, p, compact=False: make(lv * mult + shift, p, compact)
 
 
+RACE_SLOTS, DOWNHILL_SLOTS = [], []
+
+
+def _race(shift: int):
+    """Créneau à allure de course (deux par tour) : son palier suit la durée de la phase (race_level)."""
+    slot = _q(race_pace, shift, 2)
+    RACE_SLOTS.append(slot)
+    return slot
+
+
+def _down(shift: int = 0):
+    """Créneau de descente travaillée, retiré dans les dernières semaines avant la course."""
+    slot = _q(downhill, shift)
+    DOWNHILL_SLOTS.append(slot)
+    return slot
+
+
 # séance clé par phase, route ou trail : les variantes tournent d'une semaine de charge à l'autre (un
 # tour complet avant toute répétition), le palier monte à chaque tour. Entonnoir du général au
 # spécifique : foncier (endurance, force, vitesse légère : côtes courtes, sprints, fartlek), puis
@@ -711,10 +748,12 @@ QUALITY = {
     ("foncier", False): [_q(fartlek), _q(hills_short), _q(vma), _q(pyramid)],
     ("foncier", True): [_q(hills_short), _q(fartlek), _q(power_hike), _q(vma), _q(pyramid)],
     ("développement", False): [_q(seuil), _q(vma, 2), _q(tempo), _q(pyramid, 1), _q(hills_medium)],
-    ("développement", True): [_q(seuil), _q(hills_medium), _q(vma, 2), _q(uphill_tempo), _q(pyramid, 1),
-                              _q(tempo)],
-    ("spécifique", False): [_q(race_pace, 0, 2), _q(seuil, 2), _q(race_pace, 1, 2), _q(tempo, 1)],
-    ("spécifique", True): [_q(hills_long), _q(uphill_tempo, 1), _q(downhill), _q(seuil, 2),
+    # descente dès le développement : l'effet protecteur (moins de dommages musculaires à la descente
+    # suivante) dure des semaines, il se prend loin de la course
+    ("développement", True): [_q(seuil), _q(hills_medium), _down(), _q(uphill_tempo), _q(vma, 2),
+                              _q(pyramid, 1), _q(tempo)],
+    ("spécifique", False): [_race(0), _q(seuil, 2), _race(1), _q(tempo, 1)],
+    ("spécifique", True): [_q(hills_long), _down(1), _q(uphill_tempo, 1), _q(seuil, 2),
                            _q(power_hike, 1), _q(hills_medium, 1)],
     # maintien de forme (étape 7) : une séance de qualité qui varie, seuil, fractionné, côtes
     ("maintien", False): [_q(seuil), _q(fartlek), _q(vma, 2), _q(hills_short), _q(tempo), _q(pyramid)],
@@ -726,7 +765,7 @@ QUALITY = {
     # orientations sans course (étape 8) : vitesse (10 km et moins), route longue (semi, marathon), trail
     ("vitesse", False): [_q(vma), _q(seuil), _q(pyramid, 1), _q(fartlek, 1), _q(vma, 2), _q(tempo)],
     ("route longue", False): [_q(seuil), _q(tempo), _q(seuil, 2), _q(tempo, 1), _q(vma, 2)],
-    ("trail", True): [_q(hills_short), _q(uphill_tempo), _q(hills_medium), _q(power_hike), _q(downhill),
+    ("trail", True): [_q(hills_short), _q(uphill_tempo), _q(hills_medium), _q(power_hike), _down(),
                       _q(seuil)],
 }
 # selon la course sur route : plus de VMA pour 5 et 10 km, plus de seuil et de tempo pour le semi et
@@ -736,17 +775,23 @@ BY_RACE = {
     ("développement", "10k"): [_q(vma, 2), _q(seuil), _q(pyramid, 1), _q(tempo), _q(vma, 3)],
     ("développement", "semi"): [_q(seuil), _q(tempo), _q(vma, 2), _q(seuil, 1), _q(pyramid, 1)],
     ("développement", "marathon"): [_q(tempo), _q(seuil), _q(tempo, 1), _q(vma, 2), _q(seuil, 1)],
-    ("spécifique", "5k"): [_q(race_pace, 0, 2), _q(vma, 3), _q(race_pace, 1, 2), _q(seuil, 2)],
-    ("spécifique", "10k"): [_q(race_pace, 0, 2), _q(vma, 3), _q(race_pace, 1, 2), _q(seuil, 2)],
-    ("spécifique", "semi"): [_q(race_pace, 0, 2), _q(seuil, 2), _q(race_pace, 1, 2), _q(tempo, 1)],
-    ("spécifique", "marathon"): [_q(race_pace, 0, 2), _q(tempo, 1), _q(race_pace, 1, 2), _q(seuil, 2)],
+    ("spécifique", "5k"): [_race(0), _q(vma, 3), _race(1), _q(seuil, 2)],
+    ("spécifique", "10k"): [_race(0), _q(vma, 3), _race(1), _q(seuil, 2)],
+    ("spécifique", "semi"): [_race(0), _q(seuil, 2), _race(1), _q(tempo, 1)],
+    ("spécifique", "marathon"): [_race(0), _q(tempo, 1), _race(1), _q(seuil, 2)],
 }
 # nuance d'une préparation (« plus de côtes », « plus de vitesse ») : une semaine de charge sur deux,
 # la séance clé devient une séance de ce type, adaptée à la phase
 NUANCE = {"côtes": {"foncier": _q(hills_short), "développement": _q(hills_medium),
                     "spécifique": _q(hills_long)},
           "vitesse": {"foncier": _q(fartlek), "développement": _q(vma), "spécifique": _q(vma, 2)}}
-SECOND = [_q(vma), _q(seuil, 2)]
+# seconde séance de la semaine : le complément de la séance clé, jamais deux séances vives (seuil si
+# la clé est vive ou à allure de course, VMA ou côtes si elle est au seuil)
+SECOND = {("seuil", False): [_q(seuil, 1), _q(tempo, 1)], ("vif", False): [_q(vma, 2), _q(pyramid, 1)],
+          ("seuil", True): [_q(seuil, 1), _q(uphill_tempo)], ("vif", True): [_q(hills_medium), _q(vma, 2)]}
+THRESHOLD_TYPES = {"seuil", "tempo", "montée au seuil", "côtes longues", "marche en côte", "descente"}
+PREP_PHASES = ("foncier", "développement", "spécifique")
+LEVEL_WEEKS = 2                 # préparation : un palier de plus toutes les 2 semaines de charge
 LIGHT = [_q(hill_sprints), _q(fartlek)]
 # sorties longues : en trail, une sur le plat avec variations d'allure de temps en temps (hors phase
 # spécifique, où le terrain de la course prime)
@@ -762,7 +807,11 @@ LONG = {("foncier", False): ["classique", "variations"],
         ("vitesse", False): ["classique", "variations"],
         ("route longue", False): ["progressive", "variations", "classique"],
         ("trail", True): ["vallonnée", "variations", "descentes", "spécifique"]}
-DOWNHILL_TYPES = ("descente",)
+# sortie longue spécifique sur route : des blocs à allure de course, une semaine sur deux, celle où la
+# séance clé est une séance de soutien
+LONG_BY_RACE = {("spécifique", "semi"): ["classique", "allure"],
+                ("spécifique", "marathon"): ["classique", "allure"]}
+RACE_BLOCK_SHARE = {"semi": 0.25, "marathon": 1 / 3}     # part de la sortie longue à allure de course
 
 
 def options_for(phase: str, trail: bool, race_kind: str | None = None) -> list:
@@ -778,29 +827,55 @@ def rotate(options: list, week_in_phase: int, shift: int = 0):
     return options[i % len(options)], i // len(options)
 
 
+def _level(phase: str, tour: int, week_in_phase: int) -> int:
+    """Palier : le tour des variantes ; en préparation, au moins un palier toutes les 2 semaines de
+    charge (une phase est trop courte pour faire plusieurs tours)."""
+    return max(tour, week_in_phase // LEVEL_WEEKS) if phase in PREP_PHASES else tour
+
+
+def race_level(kind: str, turn: int, weeks: int) -> int:
+    """Palier de l'allure de course à sa `turn`-ième séance (0 : la première) d'une phase spécifique
+    de `weeks` semaines de charge, une sur deux à allure de course : la dernière séance atteint les
+    plus longs blocs que la durée de la phase permet, un palier par séance."""
+    n = (weeks + 1) // 2
+    return max(0, min(len(SPECIFIC[kind]) - 1, n + 1) - max(0, n - 1 - turn))
+
+
+def _options(phase: str, kind: str, rank: int, trail: bool, race_kind: str | None, no_downhill: bool,
+             key_type: str | None) -> list:
+    """Variantes d'un créneau de qualité ; key_type : type de la séance clé, pour la seconde."""
+    if kind == "allégée":
+        return LIGHT
+    if rank:
+        return SECOND[("vif" if key_type in THRESHOLD_TYPES else "seuil", trail)]
+    options = options_for(phase, trail, race_kind)
+    return [o for o in options if not (no_downhill and o in DOWNHILL_SLOTS)]
+
+
 def quality(phase: str, kind: str, rank: int, trail: bool, week_in_phase: int, p: dict,
             day_max: float, nuance: str | None = None, no_downhill: bool = False,
-            avoid: str | None = None) -> dict:
+            avoid: str | None = None, phase_weeks: int | None = None) -> dict:
     """Séance de qualité du créneau `rank` (0 : la séance clé), tournante, ramenée au temps du jour ;
     nuance du coureur une semaine de charge sur deux ; no_downhill : pas de descente travaillée
     (dernières semaines avant la course), la variante suivante la remplace ; avoid : type de la
-    séance clé, que la seconde séance de la semaine ne répète pas."""
+    séance clé, que la seconde séance de la semaine complète sans la répéter ; phase_weeks : semaines
+    de charge de la phase, pour la progression de l'allure de course."""
     if kind in ("affûtage", "course"):
         s = reminder(trail, p)
         return with_gain(s if s["minutes"] <= day_max else reminder(trail, p, compact=True), p)
-    if kind == "allégée":
-        options = LIGHT
-    elif rank == 0 and nuance in NUANCE and phase in NUANCE[nuance] and week_in_phase % 2 == 1:
+    race_kind = p.get("race_kind")
+    if (kind != "allégée" and rank == 0 and nuance in NUANCE and phase in NUANCE[nuance]
+            and week_in_phase % 2 == 1):
         return with_gain(fit(lambda lv, compact=False: NUANCE[nuance][phase](lv, p, compact),
                              week_in_phase // 4, day_max), p)
-    elif rank == 0:
-        options = options_for(phase, trail, p.get("race_kind"))
-    else:
-        options = SECOND
+    options = _options(phase, kind, rank, trail, race_kind, no_downhill, avoid)
     for shift in range(len(options)):
-        make, level = rotate(options, week_in_phase, shift)
+        make, tour = rotate(options, week_in_phase, shift)
+        level = _level(phase, tour, week_in_phase)
+        if make in RACE_SLOTS and phase_weeks and race_kind in SPECIFIC:
+            make, level = race_pace, race_level(race_kind, week_in_phase // 2, phase_weeks)
         s = with_gain(fit(lambda lv, compact=False, m=make: m(lv, p, compact), level, day_max), p)
-        if not (no_downhill and s["type"] in DOWNHILL_TYPES) and s["type"] != avoid:
+        if s["type"] != avoid:
             return s
     return s
 
@@ -842,10 +917,11 @@ def demi_cooper(p: dict) -> dict:
     return s
 
 
-def long_variant(phase: str, kind: str, trail: bool, week_in_phase: int, no_downhill: bool = False) -> str:
+def long_variant(phase: str, kind: str, trail: bool, week_in_phase: int, no_downhill: bool = False,
+                 race_kind: str | None = None) -> str:
     if kind in ("affûtage", "course", "allégée"):
         return "vallonnée" if trail else "classique"
-    options = LONG[(phase, trail)]
+    options = LONG[(phase, trail)] if trail else LONG_BY_RACE.get((phase, race_kind), LONG[(phase, trail)])
     if no_downhill:
         options = [v for v in options if v != "descentes"] or ["vallonnée"]
     variant, _ = rotate(options, week_in_phase)
@@ -880,24 +956,20 @@ HILLY = {"côtes", "côtes longues", "vma en côte", "montée au seuil", "marche
 
 
 def alternative(phase: str, kind: str, rank: int, trail: bool, week_in_phase: int, p: dict, day_max: float,
-                main: dict, no_downhill: bool = False) -> dict | None:
+                main: dict, no_downhill: bool = False, avoid: str | None = None) -> dict | None:
     """Seconde proposition pour une séance de qualité, au même rôle : la variante suivante du
     catalogue de la semaine, sur l'autre terrain si possible (côtes contre plat), sinon simplement
     d'un autre type. Aucune en semaine d'affûtage ou de course (le rappel est la séance)."""
     if kind in ("affûtage", "course"):
         return None
-    if kind == "allégée":
-        options = LIGHT
-    elif rank == 0:
-        options = options_for(phase, trail, p.get("race_kind"))
-    else:
-        options = SECOND
+    options = _options(phase, kind, rank, trail, p.get("race_kind"), no_downhill, avoid)
     hilly = main["type"] in HILLY
     candidates = []
     for shift in range(1, len(options)):
-        make, level = rotate(options, week_in_phase, shift)
+        make, tour = rotate(options, week_in_phase, shift)
+        level = _level(phase, tour, week_in_phase)
         s = with_gain(fit(lambda lv, compact=False, m=make: m(lv, p, compact), level, day_max), p)
-        if s["type"] != main["type"] and not (no_downhill and s["type"] in DOWNHILL_TYPES):
+        if s["type"] not in (main["type"], avoid):
             candidates.append(s)
     if not candidates:
         return None

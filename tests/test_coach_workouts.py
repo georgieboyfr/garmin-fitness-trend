@@ -111,11 +111,42 @@ def test_race_specific_blocks_grow_with_the_race_distance():
     assert "3 × 5 km" in wk.race_pace(9, semi)["steps"][1]["text"]
     ten = {**P, "race_kind": "10k"}
     assert "5 × 1 km à allure 10 km" in wk.race_pace(0, ten)["steps"][1]["text"]
-    # en spécifique, l'allure course une semaine sur deux, au palier qui monte
-    texts = [wk.quality("spécifique", "charge", 0, False, w, semi, 999)["steps"][1]["text"]
-             for w in range(0, 8, 2)]
-    assert texts == ["3 × 2 km à allure semi", "4 × 2 km à allure semi", "3 × 3 km à allure semi",
-                     "2 × 5 km à allure semi"]
+    # en spécifique, l'allure course une semaine sur deux : le palier monte à chaque séance, et la
+    # dernière est la plus longue que permet la durée de la phase
+    def texts(weeks):
+        return [wk.quality("spécifique", "charge", 0, False, w, semi, 999, phase_weeks=weeks)
+                ["steps"][1]["text"] for w in range(0, weeks, 2)]
+    assert texts(3) == ["3 × 3 km à allure semi", "2 × 5 km à allure semi"]
+    assert texts(8) == ["4 × 2 km à allure semi", "3 × 3 km à allure semi", "2 × 5 km à allure semi",
+                        "3 × 5 km à allure semi"]
+
+
+def test_second_session_complements_the_key_one():
+    fast = {"vma", "pyramide", "fartlek", "côtes", "vma en côte"}
+    for phase in ("foncier", "développement", "spécifique"):
+        for kind in ("5k", "10k", "semi", "marathon", None):
+            trail = kind is None
+            p = {**P, "race_kind": kind}
+            for w in range(8):
+                key = wk.quality(phase, "charge", 0, trail, w, p, 999, phase_weeks=8)
+                second = wk.quality(phase, "charge", 1, trail, w, p, 999, avoid=key["type"])
+                assert second["type"] != key["type"]
+                assert not (key["type"] in fast and second["type"] in fast)      # jamais deux séances vives
+
+
+def test_levels_rise_within_a_phase():
+    p = {**P, "race_kind": "semi"}
+    work = [next(x["minutes"] for x in wk.quality("développement", "charge", 0, False, w, p, 999)["steps"]
+                 if x["kind"] == "work") for w in (0, 3)]
+    assert work[1] > work[0]                       # seuil : plus long 3 semaines plus tard
+
+
+def test_race_pace_long_run():
+    p = {**P, "race_kind": "marathon"}
+    s = wk.long_run("allure", 150, p)
+    assert s["label"] == "Sortie longue à allure marathon" and s["minutes"] == 150
+    assert s["steps"][1]["text"].startswith("3 × 17 min") and s["steps"][-1]["kind"] == "cooldown"
+    assert wk.long_variant("spécifique", "charge", False, 1, race_kind="marathon") == "allure"
 
 
 def test_no_downhill_session_close_to_the_race():

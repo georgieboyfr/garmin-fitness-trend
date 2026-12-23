@@ -244,6 +244,20 @@ def test_rebuilt_plan_is_announced_on_sunday(config, live, monkeypatch):
     assert coach_follow.message(monday.review(START + 2 * WEEK), p)["major"]
 
 
+def test_race_pace_sessions_stay_within_reach(config, live, monkeypatch):
+    def pace(reach):
+        monkeypatch.setattr(coach, "proposed_target", lambda *a, **k: {
+            "optimistic_s": reach, "realistic_s": reach + 100, "prudent_s": reach + 200})
+        p = coach_live.Coach(config, live, START).week_plan(START)
+        work = next(x["intensity"]["pace"] for w in p["weeks"] for s in w["sessions"]
+                    if s["type"] == "allure course" for x in s["steps"] if x["kind"] == "work")
+        return p["pace_reach_s"], sum(work) / 2
+    capped, slow = pace(3000)                     # objectif de 45:00 hors de portée : allure de 50:00
+    assert capped == 3000 and slow == pytest.approx(300, abs=1)
+    free, target = pace(2600)                     # à portée : l'allure de l'objectif
+    assert free is None and target == pytest.approx(270, abs=1)
+
+
 def test_review_waits_for_unread_runs(config, live):
     monday, today = START + 2 * WEEK, START + 3 * WEEK + timedelta(days=1)
     assert coach_live.Coach(config, live, today).closed(monday)
