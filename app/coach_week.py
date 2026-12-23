@@ -16,7 +16,8 @@ Coach (phase 4), étape 3 : écran « Cette semaine » (fonctions pures, version
 import math
 from datetime import date, timedelta
 
-from .coach_plan import WEEKDAYS, _run_kind
+from .coach_calendar import WEEKDAYS
+from .coach_load import run_kind
 
 WEEK_VERSION = 1
 MOVE_MAX_DAYS = 1           # séance déplacée : faite au plus 1 jour avant ou après (choix de Greg)
@@ -46,7 +47,7 @@ def done_role(a: dict, long_min: float | None, race_ids=()) -> str:
     sans FC)."""
     if a.get("id") in race_ids:
         return "race"
-    kind = _run_kind(a) or "easy"
+    kind = run_kind(a) or "easy"
     minutes = (a.get("moving_duration_s") or 0) / 60
     if long_min and kind != "hard" and minutes >= LONG_SHARE_DONE * long_min:
         return "long"

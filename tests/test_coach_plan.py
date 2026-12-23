@@ -239,7 +239,7 @@ def test_long_runs_extend_every_other_charge_week_toward_race_duration():
     assert cp.long_extensions(weeks, days, {"duration_s": 3 * 3600}, False) == {}
     assert cp.long_extensions(weeks, days, {"duration_s": 7200}, True) == {}      # 108 min < 120
     assert cp.long_extensions(weeks, days, {"duration_s": 6 * 3600}, True)[spec[-1]] == 180   # 3 h au plus
-    assert cp._long_step(60) == pytest.approx(66) and cp._long_step(150) == pytest.approx(165)   # +10 %
+    assert cp.long_step(60) == pytest.approx(66) and cp.long_step(150) == pytest.approx(165)   # +10 %
     w = cp.build_week({**week(phase="spécifique"), "index": spec[-1]}, days, 260, RATES, RACE, {}, [], 170, 0,
                       160)
     long = next(s for s in w["sessions"] if s["type"] == "sortie longue")
@@ -405,7 +405,7 @@ def test_rising_periods_learn_what_raised_the_runner_fitness():
 
 
 def test_steady_runs_spread_over_weeks_and_quality_sessions_fill_the_day():
-    assert [cp._spread(i, 0.5) for i in range(1, 7)] == [0, 1, 0, 1, 0, 1]
+    assert [cp.spread(i, 0.5) for i in range(1, 7)] == [0, 1, 0, 1, 0, 1]
     days = cp.chosen_days(avail((0, "oui", 90), (1, "oui", 90), (3, "oui", 100)), 3)
     rates = {**RATES, "steady": 50.0, "quality_min": 70}
     w = cp.build_week(week(phase="développement"), days, 150, rates, RACE, {}, [], 170, 0, None, None, 1)
@@ -497,7 +497,7 @@ def test_long_run_progresses_by_the_usual_step():
     for w in plan["weeks"]:
         longs = [s.get("level_min", s["minutes"]) for s in w["sessions"] if s["type"] == "sortie longue"]
         if longs:
-            assert max(longs) <= cp._long_step(max(hist[-4:])) + 0.01
+            assert max(longs) <= cp.long_step(max(hist[-4:])) + 0.01
         hist.append(max(longs, default=0))
     assert max(hist) > 120                                           # elle monte au fil du plan
 
@@ -599,6 +599,17 @@ def test_after_a_break_the_runner_gets_a_progressive_reprise():
     charge = [w["target_load"] for w in plan["weeks"] if w["kind"] == "charge" and w["phase"] == "reprise"]
     assert all(b <= a * 1.1 + 1 for a, b in zip(charge, charge[1:], strict=False))   # +10 % au plus
     assert plan["weeks"][-1]["fitness_end"] > plan["start_fitness"]
+
+
+def test_reprise_orientation_does_not_pull_down_a_runner_who_is_already_back():
+    acts = steady_runner(TODAY) + [{**run(TODAY - timedelta(days=1), 60, 45, 0.0), "id": 2000,
+                                    "terrain": "road", "distance_km": 10, "gain_m": 20}]
+    plan = cp.build_maintenance(TODAY, acts, avail(*[(d, "oui", 120) for d in range(6)]), None, [], {}, 170,
+                                {"orientation": "reprise", "start": TODAY - timedelta(days=2)})
+    fitness = cp.fitness_state(acts, TODAY)["fitness"]
+    assert plan["band"]["center"] < fitness <= plan["band"]["high"]
+    assert plan["weeks"][0]["kind"] == "charge"
+    assert plan["weeks"][0]["target_load"] >= cp.weekly_load_for(fitness, fitness) - 1
 
 
 def test_above_the_band_the_runner_is_not_pulled_down():

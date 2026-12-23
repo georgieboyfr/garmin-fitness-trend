@@ -172,7 +172,7 @@ class Coach:
         last = stats.banister(daily, min(daily), day)[-1]
         fitness, form = last["fitness"], last["form"]
         pct = form / fitness * 100 if fitness > 0 else 0.0
-        zone, label = coach_plan._race_form(pct)
+        zone, label = coach_plan.race_form_zone(pct)
         return {"fitness": round(fitness, 1), "form": round(form, 1), "pct": round(pct),
                 "zone": zone, "label": label}
 
