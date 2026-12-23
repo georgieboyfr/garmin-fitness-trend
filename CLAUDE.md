@@ -99,7 +99,7 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
 
 | Rang | Idée | Intérêt | Difficulté |
 | --- | --- | --- | --- |
-| 1 | Sauvegarde automatique de la base et des FIT hors du conteneur (Hyper Backup ou copie datée sur un autre volume) | Protège des années d'historique et les réglages du coach ; aujourd'hui une panne de disque perd tout | Facile |
+| 1 | ~~Sauvegarde automatique de la base et des fichiers d'origine~~ | Fait en v1.4.0 (23 décembre 2026) | |
 | 2 | Envoi des séances du coach vers le calendrier Garmin (séances structurées avec cibles, `garminconnect` sait créer et planifier des workouts) | La séance du jour sur la montre, avec ses étapes et ses alertes d'allure ou de FC : plus besoin de la retenir | Moyenne à difficile (API non officielle, format des workouts) |
 | 3 | Boutons rapides sans LLM sur Cette semaine : fatigue, douleur, semaine chargée, sortie annulée, d'un geste sur mobile | Le coach réagit dans la semaine au lieu d'attendre le bilan du dimanche ; prépare le terrain du conversationnel | Facile |
 | 4 | Contrôle des repères du coach en usage : pondérations (hausse de charge, affûtage, récupération) et modèle allure-pente en forte pente comparés aux sorties réelles (VAP prévue face à la VAP réelle en montée) | Rend fiables le plan et les estimations trail ; la VAP en montée paraît optimiste | Facile à moyenne |
@@ -125,6 +125,10 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
       - Relief des tuiles Terrarium (AWS, environ 30 m de résolution, zoom 13 au plus ici), pas le RGE ALTI de l'IGN : crêtes fines adoucies.
       - Fond OSM non préchargé (interdit par ses conditions d'usage) : tuiles visibles à l'arrivée hors de France.
       - Tuiles externes (IGN, OSM, AWS) : survol indisponible hors connexion ; photos IGN en France seulement (OSM ailleurs).
+  - [x] v1.4.0 (23 décembre 2026) : sauvegarde automatique (idée 1) et suites de la revue du code demandée par Greg (synchro, rapidité, découpage) ; reste, par Greg, la mise à jour du Synology et le choix du dossier de sauvegarde sur un autre volume (README, `BACKUP_DIR`)
+    - Moteur du coach : `coach_load` (charge et fitness), `coach_calendar` (jours, courses, périodes), `coach_sessions` (séances d'une semaine), `coach_season` (état commun qui avance de semaine en semaine), `coach_maintenance` (sans course), `coach_plan` (préparation, et point d'entrée des autres modules).
+    - `app/cache.py` : résultats longs gardés tant que la base ne change pas ; lire `cache.version()` avant les données.
+    - Routes des pages : fonctions ordinaires (`def`), jamais `async def` avec un calcul (corps lu par `RawBody`, testé).
 
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 

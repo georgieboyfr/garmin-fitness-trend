@@ -101,7 +101,7 @@ Les noms des sorties sont masqués sur ces captures.
 **Admin** : connexion Garmin (MFA compris), synchro manuelle et journal, import Strava,
 réglages du D+, LTHR et FC (avec une estimation tirée des sorties), courses probables,
 calibration de l'estimateur (correction proposée d'après les courses passées, appliquée sur
-demande).
+demande), sauvegarde quotidienne et son état.
 
 ## Installation
 
@@ -142,6 +142,38 @@ Il faut Docker et Docker Compose.
    machine, une seule fois. Ensuite, la synchro quotidienne ne traite que les nouvelles
    sorties.
 
+## Sauvegarde et restauration
+
+Chaque jour, après la synchro, l'application sauvegarde ce qui ne se reconstruit pas : la base
+(réglages, coach, courses, prédictions), en copie vérifiée et datée, et les fichiers d'origine
+(FIT, GPX, export Strava). Les 7 dernières copies de la base sont gardées, puis une par semaine
+sur 5 semaines et une par mois sur 12 mois. L'état s'affiche dans l'admin ; un échec est
+signalé par ntfy, s'il est configuré.
+
+**À régler une fois** : sans réglage, seule la base est copiée, dans `data/backups`, sur le même
+disque que les données. Pour survivre à une panne de disque :
+
+1. créer un dossier sur un **autre volume** (ou un disque USB, un partage réseau), accessible en
+   écriture à l'utilisateur `PUID` / `PGID` ;
+2. dans `docker-compose.yml`, décommenter la ligne `- /volume2/…:/backup` et y mettre ce dossier ;
+3. dans `.env`, mettre `BACKUP_DIR=/backup`, puis `docker compose up -d` ;
+4. dans l'admin, « Sauvegarder maintenant », et vérifier que l'avertissement a disparu.
+
+**Restaurer**, application arrêtée :
+
+```bash
+docker compose stop
+docker compose run --rm garmin-fitness-trend python -m app.backup list
+docker compose run --rm garmin-fitness-trend python -m app.backup restore            # la dernière
+docker compose run --rm garmin-fitness-trend python -m app.backup restore 2026-12-20 # ou un jour
+docker compose up -d
+```
+
+La base en place est mise de côté dans `data`, jamais effacée. Les séries et les altitudes, non
+sauvegardées, se recalculent à la synchro suivante. Le compte Garmin est à reconnecter si `data`
+a été perdu : les jetons sont des secrets, ils ne sont pas copiés. Garder aussi une copie du
+fichier `.env`.
+
 ## Export Strava
 
 Facultatif, pour les noms et descriptions. Demander l'export de compte sur strava.com
@@ -162,7 +194,7 @@ Seul l'export le plus récent compte ; un fichier déjà traité n'est pas relu.
 | 2. Statistiques | Pages Volume, Sorties, Performance, Forme, Courses ; fiche de sortie ; détection des courses | Terminée (v0.2) |
 | 3. Estimateur | Temps de course estimé depuis un GPX ou une distance et la forme actuelle (route : Riegel, références ajustées par la FC ; trail : modèle allure-pente personnel par tronçon, fatigue, arrêts), validé sur les courses passées, courses suivies semaine après semaine | Terminée (v0.3, compléments en v0.4 : confiance, limites à 95 %, repères de la page Forme) |
 | 4. Coach | Plan d'entraînement adaptatif autour des courses prévues (ou maintien de forme), séances détectées, bilan du dimanche, réajustement | Terminée (v1.0) |
-| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3), envoi des séances vers la montre, sauvegarde automatique, séance de remplacement avec compatibilité, coach conversationnel (LLM), météo, sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
+| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3), sauvegarde automatique (v1.4), envoi des séances vers la montre, séance de remplacement avec compatibilité, coach conversationnel (LLM), météo, sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
 
 Le détail et les décisions prises sont dans le cahier des charges,
 [`Stats running — idées pertinentes.md`](Stats%20running%20—%20idées%20pertinentes.md) ;
@@ -185,6 +217,11 @@ construit l'image pour amd64 et arm64 et la publie sur
 
 ## Limites connues
 
+- L'application ne peut pas savoir si le dossier de sauvegarde est vraiment sur un autre disque :
+  elle signale seulement qu'il est dans `data`. Sur un NAS, deux dossiers partagés du même volume
+  partagent le même sort.
+- Si toutes les sorties d'un mois sont vraiment supprimées dans Garmin, elles restent affichées
+  ici : une liste vide ne se distingue pas d'une panne.
 - L'API Garmin Connect utilisée (`garminconnect`) n'est pas officielle : elle peut changer.
   Les appels sont espacés, les FIT sont conservés en local et les erreurs sont visibles dans
   l'admin.

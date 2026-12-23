@@ -4,6 +4,26 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.4.0] - 2026-12-23
+
+Sauvegarde automatique, et suites de la revue du code : fiabilité de la synchro, rapidité, entretien. Pas de migration de base.
+
+### Ajouté
+- Sauvegarde quotidienne, après la synchro : la base en copie vérifiée, compressée et datée (7 dernières, puis une par semaine sur 5 semaines et une par mois sur 12 mois), et les fichiers d'origine (FIT, GPX, export Strava), copiés une fois et jamais effacés. Dossier réglé par `BACKUP_DIR`, à placer sur un autre volume ; sans lui, la base seule est copiée dans `data/backups` et l'admin le signale. État, liste des copies et sauvegarde immédiate dans l'admin ; un échec est signalé par ntfy s'il est configuré.
+- Restauration en une commande (`python -m app.backup restore`), qui met de côté la base en place et remet en attente ce qui manque sur le disque (FIT à télécharger, sorties à relire).
+- Synchro automatique en échec pour une cause passagère : nouveaux essais 30 min, 1 h, 2 h puis 4 h plus tard ; jamais après un refus de connexion ou trop de requêtes. Les prédictions de la semaine et le bilan attendent la fin des essais.
+
+### Modifié
+- Pages Courses (environ 1,3 s à 0,35 s) et Estimateur (environ 0,9 s à 0,3 s, une fois la première visite faite) plus rapides : comparaisons vectorisées, rejeu sur les courses passées gardé en mémoire tant que la base ne change pas.
+- Pages et scripts compressés ; les fichiers appelés avec leur version restent un an dans le navigateur.
+- Lecture des FIT : si le système tue un processus de lecture, les fichiers restants sont repris aussitôt avec un seul, au lieu d'attendre la synchro du lendemain.
+- Entretien : moteur du coach découpé en modules (charge, calendrier, séances, saison, maintien, plan), modèles des pages Coach et Estimateur découpés par section. Plans et pages inchangés.
+
+### Corrigé
+- Une liste d'activités vide ou en partie illisible renvoyée par Garmin faisait marquer comme supprimées les sorties de la période : elles sont gardées, et le journal le dit.
+- Suivre une course ou importer un GPX figeait toute l'application pendant le calcul.
+- Une requête illisible sur l'objectif d'une échéance est refusée, au lieu de provoquer une erreur interne.
+
 ## [1.3.0] - 2026-12-23
 
 Survol 3D refait : caméra, chargement des tuiles, trace. Pas de migration de base.
