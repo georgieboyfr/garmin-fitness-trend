@@ -13,7 +13,8 @@ def _settings(conn) -> dict:
             "custom_keywords": s["keywords"] is not None, "threshold": s["threshold"]}
 
 
-def _activities(conn):
+def load_activities(conn):
+    """Sorties de course à pied, avec leur point de départ."""
     acts = queries.running_activities(conn)
     pos = queries.start_positions(conn)
     for a in acts:
@@ -30,16 +31,25 @@ def _summary(a) -> dict:
             "avg_hr": round(a["avg_hr"]) if a["avg_hr"] else None}
 
 
+def _pending(config, conn, acts, cfg: dict, decisions: dict) -> list[dict]:
+    """Courses probables, pas encore confirmées ni rejetées."""
+    lthr = metrics_job.params_of(config, conn)["lthr"]
+    found = races.candidates(acts, queries.best_efforts(conn), lthr, cfg["keywords"], cfg["threshold"])
+    return [c for c in found if c["id"] not in decisions]
+
+
+def pending_count(config, conn, acts) -> int:
+    return len(_pending(config, conn, acts, _settings(conn), queries.race_decisions(conn)))
+
+
 def overview(config, conn) -> dict:
     """Pour l'admin : réglages, courses probables à valider, courses confirmées et rejetées."""
     cfg = _settings(conn)
-    acts = _activities(conn)
+    acts = load_activities(conn)
     by_id = {a["id"]: a for a in acts}
     decisions = queries.race_decisions(conn)
-    lthr = metrics_job.params_of(config, conn)["lthr"]
-    found = races.candidates(acts, queries.best_efforts(conn), lthr, cfg["keywords"], cfg["threshold"])
     pending = [{**_summary(by_id[c["id"]]), "score": c["score"], "reasons": c["reasons"]}
-               for c in found if c["id"] not in decisions]
+               for c in _pending(config, conn, acts, cfg, decisions)]
     pending.sort(key=lambda c: c["date"], reverse=True)
     return {
         "settings": cfg,
@@ -54,7 +64,7 @@ def overview(config, conn) -> dict:
 
 def vma_overview(conn) -> dict:
     """Pour l'admin : tests de VMA (demi-Cooper) probables à valider, confirmés et rejetés."""
-    acts = _activities(conn)
+    acts = load_activities(conn)
     by_id = {a["id"]: a for a in acts}
     efforts = queries.best_efforts(conn)
     decisions = vma_tests.decisions(conn)
@@ -91,18 +101,17 @@ def decide(conn, activity_id: int, status: str | None):
             )
 
 
-def race_page(config, conn, today: date) -> dict:
+def race_page(config, conn, today: date, acts=None) -> dict:
     """Pour la page Courses : chaque course confirmée avec sa forme le jour J et son allure
     comparée aux sorties habituelles de même terrain et de distance comparable."""
-    acts = _activities(conn)
+    acts = load_activities(conn) if acts is None else acts
     decisions = queries.race_decisions(conn)
-    lthr = metrics_job.params_of(config, conn)["lthr"]
     daily = {}
     for a in acts:
         if a.get("hrss"):
             daily[a["start"].date()] = daily.get(a["start"].date(), 0.0) + a["hrss"]
     series = {p["date"]: p for p in stats.banister(daily, min(daily), today)} if daily else {}
-    ctx = races.build_context(acts, [], lthr, [])
+    paces = races.pace_table(acts)
     out = []
     for a in acts:
         if decisions.get(a["id"]) != "confirmed":
@@ -110,7 +119,7 @@ def race_page(config, conn, today: date) -> dict:
         day = a["start"].date()
         p = series.get(day)
         before = series.get(day - timedelta(days=7))
-        usual = races.usual_pace(a, ctx["acts"]) if a["distance_km"] > 1 and a["moving_duration_s"] else None
+        usual = races.usual_pace(a, paces) if a["distance_km"] > 1 and a["moving_duration_s"] else None
         pace = stats.pace_s_per_km(a["moving_duration_s"], a["distance_km"])
         out.append({
             **_summary(a),

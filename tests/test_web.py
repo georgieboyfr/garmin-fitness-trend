@@ -4,7 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
+from app import coach, db
 from app.auth import hash_password
 from app.main import create_app
 
@@ -462,3 +462,17 @@ def test_flyover_endpoint(client, config):
     login(client)
     r = client.get("/sorties/12345/survol")
     assert r.status_code == 404 and "trace" in r.json()["error"]
+
+
+def test_unreadable_body_is_refused(client, config):
+    login(client)
+    conn = db.connect(config.db_path)
+    with conn:
+        race_id = coach.create(conn, coach.clean(config, {"name": "10 km", "race_date": "2099-05-01",
+                                                          "priority": "A", "distance_km": 10}))
+        coach.set_target(conn, race_id, 2700.0)
+    for path in (f"/coach/courses/{race_id}/objectif", f"/coach/courses/{race_id}/priorite",
+                 "/estimateur/courses", "/coach/profil", "/coach/choix"):
+        assert client.post(path, content=b"{").status_code == 400, path
+    assert coach.get(conn, race_id)["target_s"] == 2700        # l'objectif n'est pas effacé
+    conn.close()

@@ -17,7 +17,8 @@ Ces indices sont des hypothèses de départ, à affiner sur les vraies courses.
 """
 import math
 import re
-from statistics import median
+
+import numpy as np
 
 DEFAULT_KEYWORDS = [
     "marathon", "semi", "trail du", "trail de", "trail des", "ultra", "10 km de", "10km de",
@@ -28,12 +29,14 @@ ROUND_DISTANCES_KM = (5.0, 10.0, 21.0975, 42.195)
 ROUND_TOLERANCE = 0.03
 FAR_FROM_HOME_KM = 25.0
 HOME_RADIUS_KM = 3.0
+EARTH_KM = 6371.0
+USUAL_MIN_RUNS = 5              # allure habituelle : au moins 5 sorties comparables
 
 
 def _haversine_km(a, b):
     lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-    return 2 * 6371.0 * math.asin(math.sqrt(min(1.0, h)))
+    return 2 * EARTH_KM * math.asin(math.sqrt(min(1.0, h)))
 
 
 def home_location(starts):
@@ -42,7 +45,11 @@ def home_location(starts):
     if not pts:
         return None
     sample = pts[:: max(1, len(pts) // 300)]
-    return max(sample, key=lambda p: sum(_haversine_km(p, q) < HOME_RADIUS_KM for q in pts))
+    p, q = np.radians(np.array(sample, dtype=float)), np.radians(np.array(pts, dtype=float))
+    h = (np.sin((p[:, None, 0] - q[None, :, 0]) / 2) ** 2
+         + np.cos(p[:, None, 0]) * np.cos(q[None, :, 0]) * np.sin((p[:, None, 1] - q[None, :, 1]) / 2) ** 2)
+    near = 2 * EARTH_KM * np.arcsin(np.sqrt(np.minimum(h, 1.0))) < HOME_RADIUS_KM
+    return sample[int(near.sum(axis=1).argmax())]      # à égalité, le premier de l'échantillon
 
 
 def hr_ratio_threshold(hours: float) -> float:
@@ -79,16 +86,29 @@ def build_context(acts, efforts, lthr, keywords):
     for rows in by_key.values():
         top3.update(e["id"] for e in sorted(rows, key=lambda e: e["value"])[:3])
     return {"lthr": lthr, "keywords": keywords, "hrss_per_h_p90": p90, "top3": top3,
-            "home": home_location([a.get("start_pos") for a in acts]), "acts": acts}
+            "home": home_location([a.get("start_pos") for a in acts]), "paces": pace_table(acts)}
 
 
-def usual_pace(a, acts):
-    """Allure médiane des autres sorties de même terrain et de distance comparable (±30 %)."""
+def pace_table(acts) -> dict:
+    """Sorties de plus d'un kilomètre par terrain : (identifiants, distances, allures), pour comparer
+    chaque sortie à toutes les autres sans reparcourir l'historique."""
+    by_terrain = {}
+    for x in acts:
+        if x["distance_km"] > 1 and x["moving_duration_s"]:
+            by_terrain.setdefault(x.get("terrain"), []).append(
+                (x["id"], x["distance_km"], x["moving_duration_s"] / x["distance_km"]))
+    return {t: tuple(map(np.array, zip(*rows, strict=True))) for t, rows in by_terrain.items()}
+
+
+def usual_pace(a, paces: dict):
+    """Allure médiane des autres sorties de même terrain et de distance comparable (±30 %) ;
+    paces : pace_table des sorties."""
+    if a.get("terrain") not in paces:
+        return None
+    ids, kms, pace = paces[a.get("terrain")]
     km = a["distance_km"]
-    paces = [x["moving_duration_s"] / x["distance_km"] for x in acts
-             if x["id"] != a["id"] and x.get("terrain") == a.get("terrain") and x["distance_km"] > 1
-             and x["moving_duration_s"] and abs(x["distance_km"] - km) <= 0.3 * km]
-    return median(paces) if len(paces) >= 5 else None
+    near = pace[(ids != a["id"]) & (np.abs(kms - km) <= 0.3 * km)]
+    return float(np.median(near)) if len(near) >= USUAL_MIN_RUNS else None
 
 
 def score(a, ctx) -> tuple[int, list[str]]:
@@ -123,7 +143,7 @@ def score(a, ctx) -> tuple[int, list[str]]:
             reasons.append(f"distance ronde ({km:.1f} km) à effort soutenu".replace(".", ","))
             break
 
-    usual = usual_pace(a, ctx["acts"]) if km > 1 and moving else None
+    usual = usual_pace(a, ctx["paces"]) if km > 1 and moving else None
     if usual and moving / km <= 0.92 * usual:
         points += 2
         reasons.append(f"allure {round((1 - moving / km / usual) * 100)} % plus rapide que d'habitude")

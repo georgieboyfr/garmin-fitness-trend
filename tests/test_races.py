@@ -46,6 +46,17 @@ def test_home_location():
     assert races.home_location([None]) is None
 
 
+def test_usual_pace_compares_similar_runs_only():
+    acts = usual_runs()[:5] + [act(1, "2026-04-01T12:00:00", 10, 2400),
+                               act(2, "2026-04-02T12:00:00", 25, 9000),
+                               act(3, "2026-04-03T12:00:00", 10, 9999, terrain="trail")]
+    table = races.pace_table(acts)
+    assert races.usual_pace(acts[5], table) == 330          # sans elle-même, ni la longue, ni le trail
+    assert races.usual_pace(acts[7], table) is None         # aucune autre sortie de trail
+    assert races.usual_pace(act(9, "2026-04-04T12:00:00", 10, 3000, terrain="indoor"), table) is None
+    assert races.usual_pace(acts[5], races.pace_table(acts[1:6])) is None       # 4 sorties : trop peu
+
+
 @pytest.fixture
 def conn(config):
     config.ensure_dirs()

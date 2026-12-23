@@ -1,12 +1,15 @@
 import logging
 from contextlib import asynccontextmanager
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, admin, db, processing, web
 from .auth import AdminAuth, LoginThrottle, load_or_create_secret
+from .cache import DataCache
 from .config import Config, load_config
 from .dem import CopernicusDem, Dem, IgnDem
 from .garmin_account import GarminAccount
@@ -15,6 +18,19 @@ from .scheduler import DailyScheduler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("main")
+
+
+class VersionedStatic(StaticFiles):
+    """Fichiers statiques : ceux appelés avec leur version (?v=) sont gardés un an par le navigateur
+    (une nouvelle version change l'adresse), les autres sont revérifiés à chaque visite."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 206, 304):
+            versioned = "v" in parse_qs(scope.get("query_string", b"").decode("latin-1"))
+            response.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if versioned
+                                                 else "no-cache")
+        return response
 
 
 def create_app(config: Config | None = None, garmin_class=None, sync_options=None,
@@ -33,6 +49,7 @@ def create_app(config: Config | None = None, garmin_class=None, sync_options=Non
         app.state.config = cfg
         app.state.auth = AdminAuth(cfg.admin_user, cfg.admin_password_hash,
                                    load_or_create_secret(cfg.session_secret_path))
+        app.state.cache = DataCache(cfg.db_path)
         app.state.login_throttle = LoginThrottle()
         app.state.garmin_account = GarminAccount(
             cfg.garmin_tokens_dir, cfg.garmin_state_path,
@@ -54,8 +71,10 @@ def create_app(config: Config | None = None, garmin_class=None, sync_options=Non
             yield
         finally:
             scheduler.stop()
+            app.state.cache.close()
 
     app = FastAPI(title="Garmin Fitness Trend", version=__version__, lifespan=lifespan)
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
     @app.get("/health")
     def health():
@@ -73,7 +92,7 @@ def create_app(config: Config | None = None, garmin_class=None, sync_options=Non
     app.include_router(admin.pages)
     app.include_router(admin.public)
     app.include_router(admin.protected)
-    app.mount("/static", StaticFiles(directory=admin.STATIC_DIR), name="static")
+    app.mount("/static", VersionedStatic(directory=admin.STATIC_DIR), name="static")
     return app
 
 

@@ -10,10 +10,11 @@ import math
 import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote, unquote
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -33,6 +34,7 @@ from . import (
     metrics_job,
     physio,
     queries,
+    scheduler,
     settings,
     stats,
     tracked,
@@ -265,8 +267,9 @@ def courses_page(request: Request):
     cfg = request.app.state.config
     conn = db.connect(cfg.db_path)
     try:
-        data = courses.race_page(cfg, conn, _today(request))
-        pending = len(courses.overview(cfg, conn)["pending"])
+        acts = courses.load_activities(conn)
+        data = courses.race_page(cfg, conn, _today(request), acts)
+        pending = courses.pending_count(cfg, conn, acts)
     finally:
         conn.close()
     return render(request, "courses.html", "/courses", data=data, pending=pending)
@@ -289,6 +292,8 @@ def estimateur(request: Request, distance: str = "", gain: str = "", weeks: str 
     if (redirect := _login_redirect(request)):
         return redirect
     cfg = request.app.state.config
+    cache = request.app.state.cache
+    version = cache.version()             # avant de lire les données (cache.py)
     conn = db.connect(cfg.db_path)
     try:
         acts = queries.running_activities(conn)
@@ -320,10 +325,12 @@ def estimateur(request: Request, distance: str = "", gain: str = "", weeks: str 
                                           gpx_meta["aid_stations"], confirmed, trend)
     estimate = estimator.apply_correction(estimate, factors["road"])
     trail_result = estimator.apply_correction(trail_result, factors["trail"])
-    validation = estimator.validate_road(acts, efforts, confirmed, window, trend)
-    trail_validation = trail.validate_trail(
+    # rejeu sur les courses passées : long, et le même tant que la base ne change pas
+    validation = cache.get(version, ("road", window),
+                           lambda: estimator.validate_road(acts, efforts, confirmed, window, trend))
+    trail_validation = cache.get(version, ("trail", window, months_value), lambda: trail.validate_trail(
         tracked.race_profiles(cfg, acts, confirmed, elevation_params), acts, efforts, confirmed,
-        window, estimator.MODEL_PERIODS[months_value], trend)
+        window, estimator.MODEL_PERIODS[months_value], trend))
     if estimate:
         estimate["confidence"] = estimator.confidence(estimate, today, validation["used"])
     if trail_result and not trail_result.get("error"):
@@ -380,19 +387,38 @@ def _session_error(request: Request):
     return None
 
 
-async def _tracked_values(request: Request):
+async def _read_body(request: Request) -> bytes:
+    """Corps de la requête, lu dans la boucle d'événements ; la route elle-même est une fonction
+    ordinaire, que FastAPI lance dans un thread : ses calculs (plusieurs secondes parfois) ne bloquent
+    pas les autres pages. Sans session, rien n'est lu : la route répond 401."""
+    if not request.app.state.auth.check_session(request.cookies.get(SESSION_COOKIE)):
+        return b""
+    return await request.body()
+
+
+RawBody = Annotated[bytes, Depends(_read_body)]
+
+
+def _json_or_none(raw: bytes):
     try:
-        return tracked.clean(request.app.state.config, await request.json()), None
+        return json.loads(raw)
+    except ValueError:
+        return None
+
+
+def _tracked_values(request: Request, raw: bytes):
+    try:
+        return tracked.clean(request.app.state.config, json.loads(raw)), None
     except ValueError as e:
         return None, JSONResponse({"detail": str(e) or "Saisie invalide."}, status_code=400)
 
 
 @router.post("/estimateur/courses")
-async def tracked_create(request: Request):
+def tracked_create(request: Request, raw: RawBody):
     """Ajoute une course suivie et rejoue ses prédictions des 12 dernières semaines."""
     if (error := _session_error(request)):
         return error
-    values, error = await _tracked_values(request)
+    values, error = _tracked_values(request, raw)
     if error:
         return error
     cfg = request.app.state.config
@@ -407,10 +433,10 @@ async def tracked_create(request: Request):
 
 
 @router.post("/estimateur/courses/{race_id}")
-async def tracked_update(request: Request, race_id: int):
+def tracked_update(request: Request, race_id: int, raw: RawBody):
     if (error := _session_error(request)):
         return error
-    values, error = await _tracked_values(request)
+    values, error = _tracked_values(request, raw)
     if error:
         return error
     cfg = request.app.state.config
@@ -480,12 +506,12 @@ def tracked_page(request: Request, race_id: int):
 
 
 @router.post("/estimateur/courses/{race_id}/sortie")
-async def tracked_link(request: Request, race_id: int):
+def tracked_link(request: Request, race_id: int, raw: RawBody):
     """Relie à la main la course suivie à une sortie (ou la délie avec null)."""
     if (error := _session_error(request)):
         return error
     try:
-        activity_id = (await request.json()).get("activity_id")
+        activity_id = json.loads(raw).get("activity_id")
         activity_id = None if activity_id is None else int(activity_id)
     except (ValueError, TypeError, AttributeError):
         return JSONResponse({"detail": "Sortie invalide."}, status_code=400)
@@ -508,12 +534,12 @@ GPX_MAX_BYTES = 20 * 1024 * 1024
 
 
 @router.post("/estimateur/gpx")
-async def upload_gpx(request: Request):
+def upload_gpx(request: Request, raw: RawBody):
     """GPX envoyé tel quel par la page (corps de la requête) : vérifié, puis rangé dans data/gpx
     sous l'empreinte de son contenu (le même fichier importé deux fois n'est stocké qu'une fois)."""
     if not request.app.state.auth.check_session(request.cookies.get(SESSION_COOKIE)):
         return JSONResponse({"detail": "Session expirée : reconnecte-toi."}, status_code=401)
-    data = await request.body()
+    data = raw
     if not data or len(data) > GPX_MAX_BYTES:
         return JSONResponse({"detail": "Fichier vide ou trop gros (20 Mo au plus)."}, status_code=400)
     try:
@@ -537,7 +563,7 @@ async def upload_gpx(request: Request):
 
 
 @router.post("/estimateur/gpx/{gpx_id}/ravitos")
-async def save_aid_stations(request: Request, gpx_id: str):
+def save_aid_stations(request: Request, gpx_id: str, raw: RawBody):
     """Ravitos d'un parcours (km, nom, arrêt en minutes), enregistrés avec son nom."""
     if not request.app.state.auth.check_session(request.cookies.get(SESSION_COOKIE)):
         return JSONResponse({"detail": "Session expirée : reconnecte-toi."}, status_code=401)
@@ -545,7 +571,7 @@ async def save_aid_stations(request: Request, gpx_id: str):
     if not gpx_store.exists(cfg, gpx_id):
         return JSONResponse({"detail": "Parcours inconnu."}, status_code=404)
     try:
-        stations = trail.clean_stations(await request.json())
+        stations = trail.clean_stations(json.loads(raw))
     except ValueError as e:
         return JSONResponse({"detail": str(e) if str(e).strip() else "Saisie invalide."}, status_code=400)
     path = cfg.gpx_dir / f"{gpx_id}.json"
@@ -567,8 +593,7 @@ def coach_page(request: Request, vue: str = ""):
     conn = db.connect(cfg.db_path)
     try:
         sync_cfg = settings.get(conn, "garmin_sync")
-        synced = (not sync_cfg["enabled"]
-                  or settings.get_state(conn, "garmin_last_auto_day") == today.isoformat())
+        synced = not sync_cfg["enabled"] or scheduler.synced_today(conn, today)
         co = coach_live.Coach(cfg, conn, today, dem, synced)
         cal = co.cal
         if vue not in ("semaine", "plan", "echeances", "reglages", "seances"):
@@ -708,13 +733,13 @@ def coach_race_page(request: Request, race_id: int):
 
 
 @router.post("/coach/choix")
-async def coach_choice(request: Request):
+def coach_choice(request: Request, raw: RawBody):
     """Choix entre les deux propositions d'une séance : la seconde (label : celle du coach), ou
     retour à celle du coach (label null)."""
     if (error := _session_error(request)):
         return error
     try:
-        body = await request.json()
+        body = json.loads(raw)
         day = date.fromisoformat(body.get("date") or "")
         label = body.get("label")
         if label is not None and (not isinstance(label, str) or not label.strip()):
@@ -730,7 +755,7 @@ async def coach_choice(request: Request):
 
 
 @router.post("/coach/bilan/{monday_}")
-async def coach_review_answers(request: Request, monday_: str):
+def coach_review_answers(request: Request, monday_: str, raw: RawBody):
     """Réponses du bilan d'une semaine (semaine suivante, ressenti) : elles orientent la suivante."""
     if (error := _session_error(request)):
         return error
@@ -738,7 +763,7 @@ async def coach_review_answers(request: Request, monday_: str):
         day = date.fromisoformat(monday_)
         if day.weekday() != 0:
             raise ValueError("La semaine doit commencer un lundi.")
-        answers = coach_review.clean_answers(await request.json())
+        answers = coach_review.clean_answers(json.loads(raw))
     except ValueError as e:
         return JSONResponse({"detail": str(e) or "Saisie invalide."}, status_code=400)
     conn = db.connect(request.app.state.config.db_path)
@@ -749,18 +774,18 @@ async def coach_review_answers(request: Request, monday_: str):
     return {"saved": True}
 
 
-async def _coach_values(request: Request):
+def _coach_values(request: Request, raw: bytes):
     try:
-        return coach.clean(request.app.state.config, await request.json()), None
+        return coach.clean(request.app.state.config, json.loads(raw)), None
     except ValueError as e:
         return None, JSONResponse({"detail": str(e) or "Saisie invalide."}, status_code=400)
 
 
 @router.post("/coach/courses")
-async def coach_create(request: Request):
+def coach_create(request: Request, raw: RawBody):
     if (error := _session_error(request)):
         return error
-    values, error = await _coach_values(request)
+    values, error = _coach_values(request, raw)
     if error:
         return error
     conn = db.connect(request.app.state.config.db_path)
@@ -772,10 +797,10 @@ async def coach_create(request: Request):
 
 
 @router.post("/coach/courses/{race_id}")
-async def coach_update(request: Request, race_id: int):
+def coach_update(request: Request, race_id: int, raw: RawBody):
     if (error := _session_error(request)):
         return error
-    values, error = await _coach_values(request)
+    values, error = _coach_values(request, raw)
     if error:
         return error
     conn = db.connect(request.app.state.config.db_path)
@@ -789,12 +814,14 @@ async def coach_update(request: Request, race_id: int):
 
 
 @router.post("/coach/courses/{race_id}/objectif")
-async def coach_target(request: Request, race_id: int):
+def coach_target(request: Request, race_id: int, raw: RawBody):
     """Objectif accepté (temps proposé) ou modifié ; null le retire."""
     if (error := _session_error(request)):
         return error
-    body = await request.json()
-    target = body.get("target_s") if isinstance(body, dict) else None
+    body = _json_or_none(raw)
+    if not isinstance(body, dict):
+        return JSONResponse({"detail": "Saisie invalide."}, status_code=400)
+    target = body.get("target_s")
     if target is not None and (isinstance(target, bool) or not isinstance(target, int | float)
                                or not 0 < target <= tracked.MAX_TARGET_S):
         return JSONResponse({"detail": "Objectif invalide."}, status_code=400)
@@ -825,11 +852,11 @@ def coach_keep_target(request: Request, race_id: int):
 
 
 @router.post("/coach/courses/{race_id}/priorite")
-async def coach_priority(request: Request, race_id: int):
+def coach_priority(request: Request, race_id: int, raw: RawBody):
     """Priorité changée, par exemple pour résoudre un conflit du calendrier."""
     if (error := _session_error(request)):
         return error
-    body = await request.json()
+    body = _json_or_none(raw)
     conn = db.connect(request.app.state.config.db_path)
     try:
         if coach.get(conn, race_id) is None:
@@ -855,12 +882,12 @@ def coach_delete(request: Request, race_id: int):
 
 
 @router.post("/coach/profil")
-async def coach_profile(request: Request):
+def coach_profile(request: Request, raw: RawBody):
     """Disponibilités par jour et habitudes gardées ; null revient à l'historique."""
     if (error := _session_error(request)):
         return error
     try:
-        values = coach.clean_profile(await request.json())
+        values = coach.clean_profile(json.loads(raw))
     except (ValueError, KeyError, TypeError) as e:
         return JSONResponse({"detail": str(e) or "Saisie invalide."}, status_code=400)
     conn = db.connect(request.app.state.config.db_path)
