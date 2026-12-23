@@ -7,6 +7,7 @@ from statistics import median
 
 from . import stats
 from .coach_calendar import RECOVERY_LOAD
+from .coach_follow import Charged, weeks_run
 from .coach_load import monday, ordinary, planned_by_day, run_model, smoothed_daily, weekly_load_for
 from .coach_season import (
     CYCLE,
@@ -139,6 +140,17 @@ class _Maintenance(Season):
         """Rang dans le cycle, depuis la dernière course."""
         return max(0, (monday_ - self.anchor).days // 7)
 
+    def charged_so_far(self) -> Charged:
+        """Vraies semaines de charge depuis la dernière allégée, relues sur les 12 dernières semaines
+        (au-delà : cycle supposé suivi)."""
+        out = Charged(MIN_CHARGE_BEFORE_LIGHT)
+        since = max(self.anchor, self.this_monday - timedelta(weeks=BAND_WEEKS))
+        if since > self.anchor:
+            out.n = MIN_CHARGE_BEFORE_LIGHT
+        for run in weeks_run(self.acts, self.today, since, self.race_ids, self.others):
+            out.past("allégée" if self.is_light(self.rank(run["monday"])) else "charge", run)
+        return out
+
     def returning(self) -> bool:
         """Fitness pas encore revenue : au bas de la plage, ou en son centre si le coureur a choisi
         l'orientation reprise."""
@@ -213,24 +225,30 @@ def build_maintenance(today: date, acts, availability: list[dict], max_sessions:
     pseudo = {"name": "Maintien", "race_date": date.max.isoformat(), "trail": trail}
     end = p.this_monday + timedelta(weeks=MAINT_WEEKS)
     p.set_calendar(others, p.this_monday, end)
+    charged = p.charged_so_far()
     out = []
     for k in range(MAINT_WEEKS):
         m = p.this_monday + timedelta(weeks=k)
         i = p.rank(m)
         w = {"phase": "reprise" if p.returning() else orient["phase"],
-             "kind": "allégée" if p.is_light(i) else "charge", "monday": m, "index": i + 1}
+             "kind": charged.kind("allégée" if p.is_light(i) else "charge"), "monday": m, "index": i + 1}
+        # allégée pas encore méritée, devenue une semaine de charge
+        swapped = p.is_light(i) and w["kind"] == "charge"
         adj = p.adjusts.get(m.isoformat()) or {}
         if adj.get("light") and w["kind"] == "charge":
             w["kind"] = "allégée"
+        charged.planned(w["kind"])
         ref_before = p.last_charge
         load, recovering = p.around_races(p.target_load(w), m)
         load, events, capped = p.limits(load, w, adj, ref_before)
         if events:
             adj = {**adj, "free": False}
         # rotation des séances : rang parmi les semaines du même type depuis le départ du cycle
+        # (deux rangs plus loin pour une allégée devenue charge : pas la même séance que sa voisine)
         lights = sum(1 for j in range(i) if p.is_light(j))
+        turn = lights if w["kind"] == "allégée" else i - lights + (2 if swapped else 0)
         built = build_week(w, p.open_days(w, adj), load, p.rates, pseudo, p.paces, habits, lthr,
-                           lights if w["kind"] == "allégée" else i - lights, None, p.cal,
+                           turn, None, p.cal,
                            spread(w["index"], p.steady_per_week), p.long_cap(),
                            max_quality=1 if w["phase"] == "reprise" else orient["quality"])
         if (w["kind"] == "charge" and w["phase"] != "reprise" and i % TEST_EVERY == 1 and not events
@@ -258,4 +276,4 @@ def build_maintenance(today: date, acts, availability: list[dict], max_sessions:
             "capacity_limited": any(w.get("capped") for w in out),
             "capacity_fitness": round(p.max_load / 7, 1), "long_usual": p.long_usual,
             "history": p.history, "options": {"ramp_pct": p.ramp_pct},
-            "orientation": orientation, "orientation_label": orient["label"]}
+            "rhythm": p.rhythm, "orientation": orientation, "orientation_label": orient["label"]}

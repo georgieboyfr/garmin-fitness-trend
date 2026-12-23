@@ -1,5 +1,5 @@
 {% from "_estimateur.html" import tip, chrono_text with context %}
-{% from "_coach_macros.html" import session_body, choice_line, done_line, strength_text, session_pills, race_day, period_line, next_week_card, bilan_card, maintenance_card with context %}
+{% from "_coach_macros.html" import session_body, choice_line, done_line, strength_text, session_pills, race_day, period_line, next_week_card, bilan_card, maintenance_card, recalculated_note with context %}
 {% if maintenance %}{{ maintenance_card(maintenance) }}{% endif %}
 {% if bilan %}{{ bilan_card(bilan) }}{% endif %}
 {% if week %}
@@ -9,6 +9,7 @@
     <h2>Cette semaine {{ tip("La semaine du plan, calculée le lundi : elle ne bouge pas au fil de tes sorties (un changement de disponibilités, de période ou de course la recalcule). Tes sorties synchronisées sont rapprochées des séances prévues, le même jour d'abord, sinon à 1 jour près : rien à saisir. Une séance non faite n'est jamais rattrapée, la suite du plan en tient compte.") }}</h2>
     <span class="muted small">semaine du <span data-short-date="{{ w.monday }}"></span> · {{ w.phase }}{% if w.kind not in ("charge", w.phase) %} ({{ w.kind }}){% endif %}</span>
   </div>
+  {{ recalculated_note(recalculated) }}
 
   {% for r in week_races %}{{ race_day(r) }}{% endfor %}
 

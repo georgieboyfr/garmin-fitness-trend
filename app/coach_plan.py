@@ -13,6 +13,9 @@ généraux (section 10 du brief) ; ce qui dépend du coureur est appris sur ses 
 - Séances : jours « oui » puis optionnels, nombre maximal par semaine, un jour de repos au moins,
   sortie longue le jour le plus long, qualité jamais à côté d'une autre séance dure, habitude
   gardée à sa place avec un rôle selon la phase.
+- Le plan suit ce qui est fait (coach_follow) : après 2 semaines peu courues, reprise en endurance
+  puis phases recalculées sur le temps qui reste ; semaine allégée seulement après 2 vraies
+  semaines de charge ; une semaine de charge non faite ne fait pas avancer la rotation des séances.
 - Durées : charge convertie en minutes avec la charge par heure du coureur (médiane de ses
   sorties faciles et de ses séances sur 12 mois).
 
@@ -43,6 +46,7 @@ from .coach_calendar import (
     recovery_days,
     week_days,
 )
+from .coach_follow import LOOKBACK_WEEKS, Charged, dropout, weeks_run
 from .coach_load import (
     DEFAULT_EASY_VAM,
     DEFAULT_RATES,
@@ -130,8 +134,13 @@ def skeleton(today: date, race_date: date, race_duration_s: float | None,
     rotation des séances d'une semaine sur l'autre ; seule la charge suit la forme du jour. short :
     course de 5 ou 10 km, plus de spécifique (SHORT_PHASE_SHARES). Avec une semaine d'affûtage, la
     dernière semaine de charge est marquée pre_taper (allégée de 15 %, une séance de qualité)."""
-    first, last = monday(min(start, today) if start else today), monday(race_date)
-    n = (last - first).days // 7 + 1
+    return _phases(monday(min(start, today) if start else today), race_date, race_duration_s, short)
+
+
+def _phases(first: date, race_date: date, race_duration_s: float | None, short: bool,
+            index: int = 1) -> list[dict]:
+    """Phases et types des semaines du lundi `first` à la course, numérotées depuis `index`."""
+    n = (monday(race_date) - first).days // 7 + 1
     taper = 1 if (race_duration_s or 0) < TAPER_SHORT_S else 2
     taper = min(taper, n)
     m = n - taper
@@ -157,8 +166,25 @@ def skeleton(today: date, race_date: date, race_duration_s: float | None,
     weeks.append({"phase": "course", "kind": "course"})
     for i, w in enumerate(weeks):
         w["monday"] = first + timedelta(weeks=i)
-        w["index"] = i + 1
+        w["index"] = i + index
     return weeks
+
+
+def rebuilt(weeks: list[dict], drop: dict, race_date: date, race_duration_s: float | None,
+            short: bool) -> tuple[list[dict], dict]:
+    """Plan reconstruit après un décrochage (coach_follow.dropout) : semaines de reprise en
+    endurance, au plus la moitié du temps d'avant l'affûtage, puis phases, cycle et rotation
+    repris de zéro sur les semaines qui restent. Les numéros de semaine continuent. Retourne les
+    semaines depuis la reconstruction et ce qui l'explique."""
+    since = drop["since"]
+    index = next(w["index"] for w in weeks if w["monday"] == since)
+    left = sum(1 for w in weeks if w["monday"] >= since and w["kind"] in ("charge", "allégée"))
+    n = min(drop["resume"], left // 2)
+    back = [{"phase": "reprise", "kind": "charge", "monday": since + timedelta(weeks=i), "index": index + i}
+            for i in range(n)]
+    rest = _phases(since + timedelta(weeks=n), race_date, race_duration_s, short, index + n)
+    return back + rest, {"since": since.isoformat(), "from": drop["from"].isoformat(),
+                         "weeks_off": drop["weeks_off"], "resume": n}
 
 
 def _core_max(days: list[dict]) -> float:
@@ -285,11 +311,16 @@ class _Preparation(Season):
         self.taper_loads = TAPER_LOADS[sum(1 for w in weeks if w["kind"] in ("affûtage", "course"))]
         self.taper_i = 0
         self.phase_counts = {}
+        self.charged = Charged(MIN_CHARGE_BEFORE_LIGHT)
 
-    def skip_past(self, w: dict):
-        """Semaine passée : elle compte dans la rotation des séances et dans l'affûtage."""
-        key = (w["phase"], w["kind"])
-        self.phase_counts[key] = self.phase_counts.get(key, 0) + 1
+    def skip_past(self, w: dict, run: dict | None):
+        """Semaine passée, avec ce qui en a été fait (coach_follow.weeks_run) : une semaine de charge
+        compte dans la rotation des séances si elle a été faite ; l'affûtage compte toujours."""
+        kind = self.charged.kind(w["kind"])
+        self.charged.past(w["kind"], run)
+        if kind != "charge" or run is None or run["counts"]:
+            key = (w["phase"], kind)
+            self.phase_counts[key] = self.phase_counts.get(key, 0) + 1
         if w["kind"] in ("affûtage", "course"):
             self.taper_i += 1
 
@@ -302,6 +333,10 @@ class _Preparation(Season):
             share = self.taper_loads[min(self.taper_i, len(self.taper_loads) - 1)]
             self.taper_i += 1
             return share * (self.last_charge or hold)
+        if w["phase"] == "reprise":
+            # reprise : la charge qui entretient la fitness d'aujourd'hui, la montée repart de là
+            self.last_charge = hold
+            return min(hold, self.week_cap(w))
         target = self.fitness + RAMP_PER_WEEK
         if self.cap_fitness:
             target = min(target, max(self.cap_fitness, self.fitness))
@@ -356,7 +391,8 @@ def _plan_summary(p: _Preparation, out: list[dict], sim: dict, nuance: str | Non
             "capacity_fitness": round(p.max_load / 7, 1),
             "cap_fitness": round(p.cap_fitness, 1) if p.cap_fitness else None, "rates": p.rates,
             "days": p.days, "capacity_min": p.capacity_min, "weeks": out,
-            "race_fitness": round(sim["race_fitness"], 1), "trail": is_trail(p.race)}
+            "race_fitness": round(sim["race_fitness"], 1), "trail": is_trail(p.race),
+            "rebuilt": p.rebuilt, "rhythm": p.rhythm}
 
 
 def build_plan(race: dict, today: date, acts, availability: list[dict], max_sessions: int | None,
@@ -375,24 +411,36 @@ def build_plan(race: dict, today: date, acts, availability: list[dict], max_sess
         return None
     # le plan part de sa semaine de départ (ajout de la course) : semaines passées comptées pour les
     # phases, le cycle et la rotation des séances, mais seules celles à venir sont construites
-    weeks = skeleton(today, race_date, race.get("duration_s"), options.get("start"),
-                     paces.get("race_kind") in SHORT_KINDS)
+    short = paces.get("race_kind") in SHORT_KINDS
+    weeks = skeleton(today, race_date, race.get("duration_s"), options.get("start"), short)
+    start = weeks[0]["monday"]
+    # ce qui a été fait : un décrochage reconstruit le plan depuis le lundi qui le suit
+    done = weeks_run(acts, today, start - timedelta(weeks=LOOKBACK_WEEKS), race_ids, others,
+                     [w["monday"] for w in weeks if w["kind"] in ("affûtage", "course")])
+    drop, why = dropout(done), None
+    if drop and drop["since"] >= start:
+        weeks, why = rebuilt(weeks, drop, race_date, race.get("duration_s"), short)
+    done = {w["monday"]: w for w in done}
     p = _Preparation(race, race_date, weeks, today, acts, availability, max_sessions, habits, paces, lthr,
                      options, race_ids)
-    p.set_calendar(others, weeks[0]["monday"], race_date)
+    p.rebuilt = why
+    p.set_calendar(others, start, race_date)
     extended = long_extensions(weeks, p.days, race, extend)
     long_max = SHORT_LONG_MAX.get(paces.get("race_kind"), math.inf)
     test_needed = bool(options.get("test_needed")) and not is_trail(race)
     out = []
     for w in weeks:
         if w["monday"] < p.this_monday:
-            p.skip_past(w)
+            p.skip_past(w, done.get(w["monday"]))
             continue
+        w = {**w, "kind": p.charged.kind(w["kind"])}      # allégée pas encore méritée : charge
         adj = p.adjusts.get(w["monday"].isoformat()) or {}
         if adj.get("light") and w["kind"] == "charge":
             # fatigue ressentie ou forme trop basse : semaine allégée à la place d'une semaine de
             # charge ; la progression est décalée (la semaine suivante repart du niveau d'avant)
             w = {**w, "kind": "allégée"}
+        p.charged.planned(w["kind"])
+        back = w["phase"] == "reprise"
         ref_before = p.last_charge
         load, _ = p.around_races(p.target_load(w), w["monday"])
         load, events, capped = p.limits(load, w, adj, ref_before)
@@ -404,9 +452,10 @@ def build_plan(race: dict, today: date, acts, availability: list[dict], max_sess
         key = (w["phase"], w["kind"])
         week_in_phase = p.phase_counts.get(key, 0)
         built = build_week(w, p.open_days(w, adj), load, p.rates, race, p.paces, habits, lthr, week_in_phase,
-                           extended.get(w["index"]), p.cal, spread(w["index"], p.steady_per_week),
+                           extended.get(w["index"]), p.cal,
+                           0 if back else spread(w["index"], p.steady_per_week),
                            min(p.long_step(), long_max),
-                           max_quality=1 if nuance == "endurance" else 2, nuance=nuance,
+                           max_quality=0 if back else 1 if nuance == "endurance" else 2, nuance=nuance,
                            weeks_left=(monday(race_date) - w["monday"]).days // 7)
         if any(x["hard"] and x["type"] != "course" for x in built["sessions"]) or w["kind"] != "charge":
             p.phase_counts[key] = week_in_phase + 1
@@ -414,7 +463,7 @@ def build_plan(race: dict, today: date, acts, availability: list[dict], max_sess
         # estimation sans effort à fond récent : un test demi-Cooper à la place de la première séance
         # clé possible à partir de la semaine prochaine (la semaine en cours, figée le lundi, ne bouge
         # pas ; semaine de charge, hors dernière semaine et périodes particulières)
-        if (test_needed and w["kind"] == "charge" and not w.get("pre_taper") and not events
+        if (test_needed and w["kind"] == "charge" and not back and not w.get("pre_taper") and not events
                 and w["monday"] > p.this_monday
                 and place_test(built, False, p.paces, p.rates, wk.demi_cooper(p.paces), today.isoformat())):
             test_needed = False

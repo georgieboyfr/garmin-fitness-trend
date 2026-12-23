@@ -18,6 +18,7 @@ from datetime import date, timedelta
 
 from . import (
     coach,
+    coach_follow,
     coach_plan,
     coach_review,
     coach_week,
@@ -34,6 +35,7 @@ from . import (
 
 PREDICTION_VERSION = f"{tracked.VERSION}-plan{coach_plan.PLAN_VERSION}"
 REPLAY_WEEKS = 12
+UNREAD_WAIT_DAYS = 7             # bilan figé au plus tard une semaine après, même sans l'analyse
 
 
 class Coach:
@@ -61,6 +63,7 @@ class Coach:
         self.habits = coach.effective_habits(self.profile["habits"],
                                              coach.habits_from_history(self.data["acts"], tracks, today))
         self.availability = coach.effective_availability(self.profile["availability"], self.inferred)
+        self.unread = queries.unread_run_days(conn)
         self._weeks: dict[str, dict | None] = {}
         self._summaries: dict[str, dict] = {}
         self._slopes: dict[date, dict] = {}
@@ -97,6 +100,11 @@ class Coach:
                 out.setdefault(wd, []).append(monday_)
         return out
 
+    def rhythm(self, day: date) -> dict | None:
+        """Nombre de séances que le coureur tient vraiment, lu dans les bilans d'avant ce jour-là."""
+        summaries = {m: r.get("summary") for m, r in self.reviews.items()} | self._summaries
+        return coach_follow.rhythm(summaries, day)
+
     def main_on(self, day: date) -> dict | None:
         """Course principale vue de ce jour-là."""
         return coach.calendar(self.races, day)["main"]
@@ -116,6 +124,7 @@ class Coach:
                    "periods": self.profile["periods"], "start": coach.plan_start(main, cal["past"]),
                    "test_needed": bool(check and check["stale"]),
                    "nuance": self.profile.get("nuance"), "optional_done": self.optional_done(),
+                   "rhythm": self.rhythm(day),
                    "adjust": [a for a in adjust if a]}
         plan = coach.plan_for(self.cfg, main, day, self.data, self.availability,
                               self.profile["max_sessions"], self.habits, physio_now, options, others)
@@ -128,7 +137,7 @@ class Coach:
                   if (day - date.fromisoformat(r["race_date"])).days <= coach_plan.RECOVERY_LOOKBACK_DAYS]
         options = {"ramp_pct": self.profile["ramp_pct"], "periods": self.profile["periods"],
                    "start": coach.maintenance_start(cal["past"]), "adjust": [a for a in adjust if a],
-                   "optional_done": self.optional_done(),
+                   "optional_done": self.optional_done(), "rhythm": self.rhythm(day),
                    "orientation": self.profile.get("orientation")}
         return coach.maintenance_for(self.cfg, day, self.data, self.availability,
                                      self.profile["max_sessions"], self.habits, physio_now, options, recent)
@@ -300,8 +309,12 @@ class Coach:
         return coach.plan_start(main, past) <= sunday
 
     def closed(self, monday_: date) -> bool:
-        """Semaine close : bilan figé (les sorties du dimanche sont arrivées)."""
+        """Semaine close : bilan figé (les sorties du dimanche sont arrivées et analysées). Une sortie
+        jamais analysée ne le retient que UNREAD_WAIT_DAYS jours."""
         next_monday = monday_ + timedelta(days=7)
+        if (self.today < next_monday + timedelta(days=UNREAD_WAIT_DAYS)
+                and any(monday_ <= d < next_monday for d in self.unread)):
+            return False
         return self.today > next_monday or (self.today == next_monday and self.synced_today)
 
     def answers(self, monday_: date) -> dict:

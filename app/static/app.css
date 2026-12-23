@@ -635,6 +635,9 @@ details.tracked-add > summary { cursor: pointer; font-weight: 600; margin: 12px 
 .coach-sessions-list { list-style: none; padding: 0; margin: 10px 0 4px; display: grid; gap: 10px; }
 .coach-sessions-list li { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; }
 .notice { border-left: 3px solid var(--warn); padding-left: 8px; }
+.coach-recalculated { margin: 0 0 14px; color: var(--muted); }
+.coach-recalculated p { margin: 0 0 6px; }
+.coach-recalculated.is-major { border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 0 8px 8px 0; padding: 10px 12px 4px; color: inherit; }
 .coach-tabs { margin: 0 0 16px; }
 .coach-banner { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
 .coach-plan-races { list-style: none; padding: 0; margin: 0 0 12px; }

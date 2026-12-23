@@ -157,6 +157,16 @@
   </div>
 {% endmacro %}
 
+{# Ce que le recalcul du lundi a changé (coach_follow.message) : encadré quand le plan vient d'être reconstruit #}
+{% macro recalculated_note(r) %}
+{% if r %}
+<div class="coach-recalculated{% if r.major %} is-major{% endif %} small" id="recalcul">
+  {% if r.text %}<p>{{ r.text }}</p>{% endif %}
+  {% for d in r.details %}<p>{{ d }}</p>{% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+
 {% macro maintenance_card(m, full=false) %}
 {% set b = m.band %}
 <section class="card coach-maintenance" id="maintien">

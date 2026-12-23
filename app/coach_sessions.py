@@ -380,6 +380,7 @@ class _WeekBuilder:
         variant = wk.long_variant(self.phase, kind, self.trail, self.week_in_phase, self.no_down)
         # une semaine de charge sur deux, la sortie longue finit en allure soutenue (choix de Greg)
         self.steady = (kind == "charge" and self.week["index"] % 2 == 0 and len(self.q_sessions) < 2
+                       and self.max_quality > 0
                        and not self.pre_taper
                        and variant not in ("progressive", "spécifique", "variations"))
         if len(self.q_sessions) >= 2 and variant in ("progressive", "variations"):

@@ -17,8 +17,9 @@ normale ou libre ; frais, normal ou fatigué) et de la forme réelle :
 - semaine libre : les jours optionnels entrent dans le plan, sans charge en plus ;
 - fatigue ressentie ou forme trop basse (zone de surcharge de la page Forme, rapportée à la
   fitness) : semaine allégée à la place d'une semaine de charge, la progression est décalée ;
-- en avance sur le plan (fitness au-dessus de celle prévue) : progression maintenue sans accélérer,
-  la charge de la semaine suivante ne dépasse pas celle que prévoyait le plan du lundi ;
+- en avance sur le plan (fitness au moins un demi-point au-dessus de celle prévue) : progression
+  maintenue sans accélérer, la charge de la semaine suivante ne dépasse pas celle que prévoyait
+  le plan du lundi ;
 - séances manquées : jamais rattrapées, le plan repart de la forme réelle (c'est déjà le cas, il
   est recalculé chaque semaine).
 """
@@ -27,7 +28,7 @@ from datetime import date, datetime, timedelta
 
 from . import stats
 
-REVIEW_VERSION = 1
+REVIEW_VERSION = 2              # 2 : avance d'au moins un demi-point, minutes de la semaine suivante
 GOOD_SHARE = 0.8                # bien suivie : au moins 80 % des séances et de la charge
 PARTIAL_SHARE = 0.5             # partiellement suivie : au moins 50 %
 NEXT_WEEK = {"chargée": "Chargée", "normale": "Normale", "libre": "Libre"}
@@ -90,7 +91,7 @@ def review(week: dict, plan: dict, end: dict, races: list[dict]) -> dict:
     nxt = plan["weeks"][1] if len(plan["weeks"]) > 1 else None
     form = form_state(end["fitness"], end["fatigue"])
     planned_fit = w0.get("fitness_end")
-    ahead = planned_fit is not None and form["fitness"] > planned_fit
+    ahead = planned_fit is not None and form["fitness"] - planned_fit >= FITNESS_SAME
     lines = []
     if not planned["sessions"]:
         runs = f" ; {_plural(done['runs'], 'sortie')}, charge {done['load']}" if done["runs"] else ""
@@ -143,7 +144,7 @@ def review(week: dict, plan: dict, end: dict, races: list[dict]) -> dict:
             "fitness": {"planned": planned_fit, "actual": form["fitness"], "ahead": ahead},
             "form": form, "races": out_races,
             "next": {"monday": nxt["monday"], "kind": nxt["kind"], "phase": nxt["phase"],
-                     "load": nxt["planned_load"]} if nxt else None}
+                     "load": nxt["planned_load"], "minutes": nxt.get("minutes")} if nxt else None}
 
 
 def adjustment(answers: dict | None, summary: dict | None) -> dict | None:
@@ -175,7 +176,7 @@ def orientation(answers: dict | None, summary: dict) -> list[str]:
     if not nxt:
         return ["Plus de semaine prévue après celle-ci dans le plan."]
     if not adj:
-        return ["Semaine suivante telle que prévue par le plan."]
+        return ["Semaine suivante recalculée par le plan, à partir de ta forme réelle."]
     out = []
     if adj["light"]:
         out.append(adj["light"])

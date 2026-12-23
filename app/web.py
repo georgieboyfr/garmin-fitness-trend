@@ -21,6 +21,7 @@ from fastapi.templating import Jinja2Templates
 from . import (
     __version__,
     coach,
+    coach_follow,
     coach_live,
     coach_plan,
     coach_review,
@@ -623,7 +624,7 @@ def coach_page(request: Request, vue: str = ""):
                             if not r["race_date"] or r["race_date"] >= today.isoformat()]
         effects = co.period_effects() if vue == "reglages" else {}
         plan = week = bilan = next_week = maintenance = None
-        week_races, suggestions, monotony = [], [], None
+        week_races, suggestions, monotony, recalculated = [], [], None, None
         library = co.library() if vue == "seances" else None
         if vue in ("semaine", "plan"):
             # la semaine en cours est celle du plan du lundi (forme et proposition de la veille) :
@@ -634,6 +635,9 @@ def coach_page(request: Request, vue: str = ""):
             reviewed = monday_ if today.weekday() == 6 else monday_ - timedelta(days=7)
             summary = co.review(reviewed, conn)
             frozen = co.week_plan(monday_)
+            # ce que le recalcul du lundi a changé, dit chaque semaine
+            recalculated = coach_follow.message(co.review(monday_ - timedelta(days=7)), frozen,
+                                                cal["upcoming"])
             if vue == "plan":
                 # le dimanche, la semaine suivante tient compte des réponses du bilan du jour
                 nxt = co.adjust_for(monday_ + timedelta(days=7)) if reviewed == monday_ else None
@@ -674,6 +678,7 @@ def coach_page(request: Request, vue: str = ""):
     return render(request, "coach.html", "/coach", calendar=cal, vue=vue,
                   availability=co.availability, plan=plan, week=week, bilan=bilan,
                   week_races=week_races, next_week=next_week, maintenance=maintenance,
+                  recalculated=recalculated,
                   suggestions=suggestions, monotony=monotony, library=library,
                   next_week_choices=coach_review.NEXT_WEEK, feeling_choices=coach_review.FEELINGS,
                   inferred=co.inferred, availability_saved=co.profile["availability"] is not None,

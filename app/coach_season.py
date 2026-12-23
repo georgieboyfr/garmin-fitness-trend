@@ -15,9 +15,10 @@ from .coach_calendar import (
     race_calendar,
     week_days,
 )
+from .coach_follow import limit_days
 from .coach_load import fitness_after, fitness_state, load_rates, monday, ordinary, rising_periods
 
-PLAN_VERSION = 1
+PLAN_VERSION = 2                # 2 : plan reconstruit après un décrochage, rythme réel
 RAMP_PER_WEEK = 5.0             # fitness gagnée au plus par semaine de charge (choix de Greg)
 CYCLE = 4                       # 3 semaines de charge, 1 allégée
 MIN_CHARGE_BEFORE_LIGHT = 2     # pas de semaine allégée avant 2 semaines de charge du plan
@@ -60,6 +61,12 @@ class Season:
         self.periods = options.get("periods") or []
         self.optional_done = options.get("optional_done") or {}
         self.days = chosen_days(availability, max_sessions)
+        # rythme réel : pas plus de séances que ce que le coureur tient (coach_follow.rhythm)
+        self.rhythm = options.get("rhythm")
+        limited = limit_days(self.days, (self.rhythm or {}).get("limit"), acts, today)
+        if limited is self.days:
+            self.rhythm = None
+        self.days = limited
         self.rates = load_rates(acts, today)
         self.paces = {**paces, "lthr": lthr, "easy": self.rates["easy_pace"],
                       "easy_vam": self.rates["easy_vam"]}

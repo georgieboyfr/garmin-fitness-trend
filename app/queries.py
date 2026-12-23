@@ -1,5 +1,5 @@
 """Lecture des activités de course à pied pour les pages de statistiques."""
-from datetime import datetime
+from datetime import date, datetime
 
 import numpy as np
 
@@ -35,6 +35,20 @@ def running_activities(conn) -> list[dict]:
         d["elapsed_s"] = d["elapsed_s"] or d["duration_s"]
         out.append(d)
     return out
+
+
+def unread_run_days(conn) -> set[date]:
+    """Jours des sorties de course Garmin dont le FIT n'est pas encore téléchargé ou analysé : leur
+    charge manque (une lecture en erreur ne compte pas, elle n'aboutira pas toute seule)."""
+    types = tuple(RUNNING_TYPES)
+    rows = conn.execute(
+        "SELECT a.start_time_local FROM activities a"
+        " LEFT JOIN activity_series s ON s.activity_id = a.id"
+        " LEFT JOIN activity_metrics m ON m.activity_id = a.id"
+        " WHERE a.source = 'garmin' AND a.deleted_in_garmin = 0 AND a.fit_status IN ('pending', 'stored')"
+        " AND m.activity_id IS NULL AND COALESCE(s.status, 'ok') = 'ok'"
+        f" AND a.activity_type IN ({','.join('?' * len(types))})", types).fetchall()
+    return {datetime.fromisoformat(r[0]).date() for r in rows}
 
 
 def best_efforts(conn) -> list[dict]:

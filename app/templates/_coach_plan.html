@@ -1,8 +1,9 @@
 {% from "_estimateur.html" import tip, chrono_text with context %}
-{% from "_coach_macros.html" import target_verdict, predicted, plan_weeks, maintenance_card with context %}
+{% from "_coach_macros.html" import target_verdict, predicted, plan_weeks, maintenance_card, recalculated_note with context %}
 {% if plan and plan.maintenance %}
 {{ maintenance_card(plan, true) }}
 <section class="card" id="plan">
+  {{ recalculated_note(recalculated) }}
   <div class="card-head">
     <h2>Les {{ plan.weeks | length }} prochaines semaines {{ tip("Recalculées à chaque ouverture à partir de ta forme réelle : une séance manquée n'est jamais rattrapée. Un test facultatif de temps en temps (5 km, ou une montée connue en trail) donne un repère sans dossard ; le résultat entre tout seul dans tes meilleurs efforts.") }}</h2>
     <span class="muted small">{{ "trail" if plan.trail else "route" }}{% if plan.long_usual %} · sortie longue habituelle {{ plan.long_usual }} min{% endif %}</span>
@@ -26,8 +27,10 @@
 {% set main = cal.main %}
 <section class="card" id="plan">
   <div class="card-head">
-    <h2>Ton plan {{ tip("Plan recalculé à chaque ouverture, à rebours depuis la course : affûtage (une semaine sous 1 h 30 de course, deux au-delà), puis phases spécifique, développement et foncier selon le temps qui reste, avec un cycle de 3 semaines de charge et 1 allégée (−30 %). La charge fait monter ta fitness (page Forme) d'au plus +5 par semaine, sans dépasser de plus de 10 % ton pic des 12 derniers mois, dans la limite de tes disponibilités. 80/20 : une séance de qualité par semaine (deux à partir de 5 séances), jamais à côté d'une autre séance dure ni de la sortie longue. Les durées viennent de ta charge par heure, mesurée sur tes sorties.") }}</h2>
+    <h2>Ton plan {{ tip("Plan recalculé à chaque ouverture, à rebours depuis la course : affûtage (une semaine sous 2 h de course, deux au-delà), puis phases spécifique, développement et foncier selon le temps qui reste, avec un cycle de 3 semaines de charge et 1 allégée (−30 %), prise seulement après au moins 2 semaines vraiment courues. Deux semaines de suite peu courues : le plan est reconstruit, avec une reprise en endurance puis des phases recalculées sur le temps qui reste. La charge fait monter ta fitness (page Forme) d'au plus +5 par semaine, sans dépasser de plus de 10 % ton pic des 12 derniers mois, dans la limite de tes disponibilités. 80/20 : une séance de qualité par semaine (deux à partir de 5 séances), jamais à côté d'une autre séance dure ni de la sortie longue. Les durées viennent de ta charge par heure, mesurée sur tes sorties.") }}</h2>
   </div>
+  {{ recalculated_note(recalculated) }}
+  {% if plan.rebuilt and not (recalculated and recalculated.major) %}<p class="small muted">Plan reconstruit à partir du <span data-short-date="{{ plan.rebuilt.since }}"></span>, après {{ plan.rebuilt.weeks_off }} semaines de suite peu courues.</p>{% endif %}
   <h3 class="coach-glance-title">Tes courses</h3>
   <ul class="coach-plan-races">
     {% for r in cal.upcoming if r.race_date <= main.race_date %}

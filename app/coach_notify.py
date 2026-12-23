@@ -8,9 +8,9 @@ Aucun nom ni description venus de Strava dans le message : seulement le verdict 
 import logging
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 
-from . import coach_plan
+from . import coach_follow, coach_plan
 
 log = logging.getLogger("coach_notify")
 TIMEOUT_S = 15
@@ -41,11 +41,12 @@ def send(cfg, title: str, message: str, click: str | None = None, tags: str | No
         raise NotifyError(f"Envoi impossible : {e}") from None
 
 
-def review_message(summary: dict) -> tuple[str, str]:
-    """Titre et texte de la notification : verdict, séances, charge, puis l'invitation à répondre."""
+def review_message(summary: dict, rebuilt: str | None = None) -> tuple[str, str]:
+    """Titre et texte de la notification : verdict, séances, charge, la
+    reconstruction du plan s'il y en a une, puis l'invitation à répondre."""
     v, planned, done = summary["verdict"], summary["planned"], summary["done"]
     text = (f"{done['sessions']} séance{'s' if done['sessions'] > 1 else ''} sur {planned['sessions']}, "
-            f"charge {done['load']} pour {planned['load']} prévue. "
+            f"charge {done['load']} pour {planned['load']} prévue. {rebuilt + ' ' if rebuilt else ''}"
             "Comment s'annonce la semaine prochaine, et comment te sens-tu ?")
     return f"Bilan : {v['label'].lower()}", text
 
@@ -63,10 +64,13 @@ def review_link(cfg_notif: dict) -> str | None:
 
 def notify_review(cfg, coach_ctx, today: date, cfg_notif: dict) -> bool:
     """Bilan de la semaine en cours (dimanche) envoyé par ntfy. False s'il n'y a rien à dire."""
-    summary = coach_ctx.review(coach_plan.monday(today))
+    monday = coach_plan.monday(today)
+    summary = coach_ctx.review(monday)
     if not summary:
         return False
-    title, text = review_message(summary)
+    next_monday = monday + timedelta(days=7)
+    title, text = review_message(summary, coach_follow.notification(coach_ctx.week_plan(next_monday),
+                                                                    next_monday))
     send(cfg, title, text, review_link(cfg_notif), tags="running")
     log.info("Bilan du dimanche envoyé par ntfy")
     return True

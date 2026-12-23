@@ -86,7 +86,7 @@ def test_adjustment_follows_the_answers_and_the_real_form():
     assert cr.adjustment({"next_week": "libre"}, summary())["free"]
     assert cr.adjustment(None, summary(ahead=True))["cap_load"] == 190
     assert cr.adjustment({"feeling": "fatigué"}, {"next": None}) is None        # plus de semaine
-    assert cr.orientation(None, summary()) == ["Semaine suivante telle que prévue par le plan."]
+    assert cr.orientation(None, summary())[0].startswith("Semaine suivante recalculée")
     assert "sans accélérer" in " ".join(cr.orientation(None, summary(ahead=True)))
 
 
@@ -148,16 +148,19 @@ def test_anchored_skeleton_keeps_phases_and_lets_light_weeks_arrive():
     assert [w["phase"] for w in drifting] != [w["phase"] for w in first[5:]]   # sans départ, elles glissent
     light = next(w for w in first if w["kind"] == "allégée")
     # le jour venu, la semaine allégée est la semaine en cours du plan (sans départ fixe, jamais)
-    plan = cp.build_plan(RACE, light["monday"], ACTS, DAYS, None, [], {}, 170, {"start": start})
+    # (les semaines d'avant ont été courues)
+    ran = ACTS + [run(start + timedelta(days=i), 50, 60) for i in range(0, 60, 2)]
+    plan = cp.build_plan(RACE, light["monday"], ran, DAYS, None, [], {}, 170, {"start": start})
     assert plan["weeks"][0]["kind"] == "allégée" and plan["weeks"][0]["monday"] == light["monday"].isoformat()
-    unanchored = cp.build_plan(RACE, light["monday"], ACTS, DAYS, None, [], {}, 170)
+    unanchored = cp.build_plan(RACE, light["monday"], ran, DAYS, None, [], {}, 170)
     assert unanchored["weeks"][0]["kind"] == "charge"
 
 
 def test_rotation_moves_on_from_one_week_to_the_next():
     start = date(2026, 11, 4)
     a = cp.build_plan(RACE, start, ACTS, DAYS, None, [], {}, 170, {"start": start})
-    b = cp.build_plan(RACE, start + timedelta(weeks=1), ACTS, DAYS, None, [], {}, 170, {"start": start})
+    ran = ACTS + [run(start + timedelta(days=i), 50, 60) for i in range(0, 5, 2)]
+    b = cp.build_plan(RACE, start + timedelta(weeks=1), ran, DAYS, None, [], {}, 170, {"start": start})
     key = lambda w: next(s["label"] for s in w["sessions"] if s.get("key"))   # noqa: E731
     assert key(b["weeks"][0]) == key(a["weeks"][1]) != key(a["weeks"][0])
 
