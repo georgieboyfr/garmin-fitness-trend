@@ -486,26 +486,20 @@ body.fly-lock { overflow: hidden; }
 .fly-play:hover { background: var(--accent); filter: brightness(1.1); }
 .fly-play .i-pause, .fly.is-playing .fly-play .i-play { display: none; }
 .fly.is-playing .fly-play .i-pause { display: inline; }
-.fly-runner { width: 22px; height: 22px; pointer-events: none; }
-.fly-runner b {
-  position: absolute; inset: 4px; border-radius: 50%; background: #ff7a2e; border: 2.5px solid #fff;
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.25), 0 0 18px 4px rgba(255, 122, 46, 0.75);
-}
-.fly-runner i {
-  position: absolute; inset: -10px; border-radius: 50%; background: rgba(255, 122, 46, 0.35);
-  animation: fly-pulse 1.6s ease-out infinite;
-}
-@keyframes fly-pulse { from { transform: scale(0.3); opacity: 0.9; } to { transform: scale(1.4); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .fly-runner i { animation: none; opacity: 0.4; } }
-.fly-pin { width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
-.fly-pin.fly-start { background: #2b8a3e; }
-.fly-pin.fly-end { background: #c92a2a; }
-.fly-pin.is-hidden { visibility: hidden; }
+/* ouverture : la carte apparaît une fois ses tuiles chargées */
+.fly .fly-map, .fly .fly-hud { opacity: 0; transition: opacity 0.9s ease; }
+.fly.is-ready .fly-map, .fly.is-ready .fly-hud { opacity: 1; }
+.fly.is-ready .fly-loading { display: none; }
+/* en lecture, sans geste : il reste les chiffres et le profil */
+.fly.is-immersed .fly-legend, .fly.is-immersed .maplibregl-ctrl-group { opacity: 0; pointer-events: none; }
+.fly .maplibregl-ctrl-group { transition: opacity 0.6s ease; }
+.fly-controls { max-height: 160px; transition: opacity 0.4s ease, max-height 0.5s ease, margin-top 0.5s ease; overflow: hidden; }
+.fly.is-immersed .fly-controls { opacity: 0; max-height: 0; margin-top: 0; }
+@media (prefers-reduced-motion: reduce) { .fly * { transition: none !important; } }
 .fly .maplibregl-ctrl-top-right { top: 4px; right: 4px; }
 .fly .maplibregl-ctrl-group { background: rgba(14, 17, 22, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); }
 .fly .maplibregl-ctrl-group button + button { border-top-color: rgba(255, 255, 255, 0.1); }
 .fly .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
-.fly .maplibregl-ctrl-bottom-right, .fly .maplibregl-ctrl-bottom-left { bottom: 132px; }
 .fly .maplibregl-ctrl-attrib { font-size: 10px; }
 .fly .maplibregl-cooperative-gesture-screen { z-index: 5; font-size: 16px; }
 @media (max-width: 640px) {
@@ -517,7 +511,6 @@ body.fly-lock { overflow: hidden; }
   .fly-profile { height: 44px; }
   .fly-sep, .fly-grow { display: none; }
   .fly-controls { gap: 4px; }
-  .fly .maplibregl-ctrl-bottom-right, .fly .maplibregl-ctrl-bottom-left { bottom: 170px; }
 }
 
 .chart-zones { height: 170px; }

@@ -1,9 +1,8 @@
 "use strict";
 
 // Survol 3D de la sortie : relief (MapLibre GL), trace colorée selon l'allure, la FC, la pente ou
-// l'altitude, caméra qui suit le coureur. Le cap de la caméra est lissé par le serveur (lacets et
-// demi-tours sans à-coups) ; ici, la caméra s'incline vers la verticale dès qu'un relief se glisse
-// entre elle et le coureur, puis revient doucement.
+// l'altitude, caméra qui suit le coureur. La mise en scène (plan de vol calculé d'avance selon le
+// relief), le préchargement des tuiles et le tracé WebGL sont dans survol_scene.js ; ici, le lecteur.
 (() => {
   const card = document.querySelector(".map-card");
   if (!card) return;
@@ -18,9 +17,11 @@
   const ign = (layer, format) => "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="
     + layer + "&STYLE=normal&TILEMATRIXSET=PM&FORMAT=" + format + "&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
   const EXAGGERATION = 1.3;
-  const VIEWS = {                       // caméra de suivi : inclinaison, zoom, part de l'écran sous le coureur
-    follow: { label: "Derrière", pitch: 64, zoom: 15.6, lift: 0.22 },
-    drone: { label: "Drone", pitch: 50, zoom: 14.4, lift: 0.12 },
+  const BASE_ZOOM = 12;                 // couche de fond, chargée d'avance sous les photos nettes
+  const ORBIT_S = 45;                   // durée de la rotation lente de la vue d'ensemble
+  const VIEWS = {                       // caméra de suivi : inclinaison préférée, éloignement
+    follow: { label: "Derrière", pitch: 66, far: 1 },
+    drone: { label: "Drone", pitch: 52, far: 1.9 },
     free: { label: "Libre" },
   };
   const SPEEDS = [0.5, 1, 2, 4, 8];
@@ -66,23 +67,21 @@
     l.onload = ok; l.onerror = ok;
     document.head.appendChild(l);
   });
-  const loadJs = (src) => new Promise((ok, ko) => {
-    const s = Object.assign(document.createElement("script"), { src });
-    s.onload = ok; s.onerror = () => ko(new Error("bibliothèque 3D non chargée"));
-    document.head.appendChild(s);
-  });
-
   async function open3d() {
-    host.innerHTML = '<div class="fly-loading"><span class="fly-spinner"></span>Préparation du relief…</div>';
-    const v = "4.7.1";
-    const [r] = await Promise.all([
+    host.innerHTML = '<div class="fly-loading"><span class="fly-spinner"></span><span data-k="loading">Préparation du survol…</span></div>';
+    const v = "6.23.1", own = new URL(document.querySelector('script[src*="survol.js"]').src).search;
+    const [r, maplibregl, scene] = await Promise.all([
       fetch(`/sorties/${D.id}/survol`),
-      window.maplibregl ? null : Promise.all([loadCss(`/static/vendor/maplibre/maplibre-gl.css?v=${v}`),
-                                              loadJs(`/static/vendor/maplibre/maplibre-gl.js?v=${v}`)]),
+      import(`/static/vendor/maplibre/maplibre-gl.mjs?v=${v}`),
+      import(`/static/survol_scene.js${own}`),
+      loadCss(`/static/vendor/maplibre/maplibre-gl.css?v=${v}`),
     ]);
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || data.detail || "trace introuvable");
-    viewer = createViewer(data);
+    viewer = await createViewer(data, maplibregl, scene, (p) => {
+      const el = host.querySelector('[data-k="loading"]');
+      if (el) el.textContent = `Préparation du survol… ${Math.round(p * 100)} %`;
+    });
     return viewer;
   }
 
@@ -105,31 +104,49 @@
   };
   const fr = (v, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-  // résolution du rendu : sans GPU (rendu logiciel), 1 ; sur téléphone, 1,5 au plus (l'écran 3× ne
-  // se voit pas en mouvement et coûte quatre fois plus) ; sinon celle de l'écran, 2 au plus
+  // résolution du rendu : sans carte graphique (rendu logiciel), réduite, et images espacées pour
+  // ne pas saturer la machine ; sur téléphone, 1,5 au plus (l'écran 3× ne
+  // se voit pas en mouvement et coûte quatre fois plus) ; sinon celle de l'écran, 2 au plus.
+  // Elle baisse ensuite d'elle-même si l'appareil ne suit pas (voir watchFps).
   function renderRatio() {
-    const dpr = window.devicePixelRatio || 1;
-    try {
-      const gl = document.createElement("canvas").getContext("webgl");
-      const info = gl && gl.getExtension("WEBGL_debug_renderer_info");
-      const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
-      if (!gl || /swiftshader|llvmpipe|software|basic render/i.test(name)) return 1;
-    } catch (e) { return 1; }
-    return Math.min(dpr, matchMedia("(pointer: coarse)").matches ? 1.5 : 2);
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) throw new Error("ce navigateur ne gère pas WebGL 2");
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    if (/swiftshader|llvmpipe|software|basic render/i.test(name)) return { ratio: 0.7, lite: true };
+    return { ratio: Math.min(window.devicePixelRatio || 1, matchMedia("(pointer: coarse)").matches ? 1.5 : 2), lite: false };
   }
 
-  function createViewer(T) {
+  async function createViewer(T, maplibregl, scene, progress) {
     const n = T.lat.length;
     const km = T.km;
     const totalKm = km[n - 1] || 0.001;
     const hasAlt = T.alt.some((v) => v != null);
     const hasHr = T.hr.some((v) => v != null);
     const inFrance = T.lat[0] > 41 && T.lat[0] < 51.2 && T.lon[0] > -5.3 && T.lon[0] < 9.7;
-    // durée du survol à vitesse 1 : 4 s par km, entre 30 s et 1 min 40
-    const baseDuration = clamp(totalKm * 4, 30, 100);
+    const { ratio, lite } = renderRatio();
+    // durée du survol à vitesse 1 : 60 s pour 10 km, entre 35 s et 2 min 30
+    const baseDuration = clamp(20 + totalKm * 4, 35, 150);
+
+    // ---------- scène : repère local, relief, trace posée sur le relief ----------
+    const cache = new scene.TileCache({
+      photo: ign("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg"),
+      plan: ign("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png"),
+      dem: TERRAIN,
+    });
+    maplibregl.addProtocol("fly", cache.protocol);
+    const frame = scene.localFrame(T.lon[n >> 1], T.lat[n >> 1]);
+    const track = { x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) };
+    for (let i = 0; i < n; i++) [track.x[i], track.y[i]] = frame.fromLngLat(T.lon[i], T.lat[i]);
+    const relief = await scene.loadRelief({ cache, frame, x: track.x, y: track.y, margin: 1500,
+                                            exaggeration: EXAGGERATION, onProgress: (p) => progress(p * 0.4) });
+    const ground = relief.ground;
+    for (let i = 0; i < n; i++) track.z[i] = ground(track.x[i], track.y[i]);
 
     host.innerHTML = `
       <div class="fly-map"></div>
+      <div class="fly-loading"><span class="fly-spinner"></span><span data-k="loading">Préparation du survol…</span></div>
       <div class="fly-vignette"></div>
       <div class="fly-hud fly-stats" aria-live="off">
         <div class="fly-km"><b data-k="km">0,00</b><span>km</span></div>
@@ -171,15 +188,144 @@
       </div>`;
     const $ = (sel) => host.querySelector(sel);
     const field = (k) => host.querySelector(`[data-k="${k}"]`);
+    const mapEl = $(".fly-map");
+    const size = () => ({ width: mapEl.clientWidth || 800, height: mapEl.clientHeight || 500 });
+
+    // ---------- état du survol ----------
+    let tau = 0;                 // temps de survol écoulé, à la vitesse choisie (s)
+    let f = 0;                   // position : indice (fractionnaire) dans la trace
+    let playing = false;
+    let rate = 0;                // 0 à 1 : départ et arrivée progressifs, ralenti si une tuile manque
+    let speedIdx = 1;
+    let view = "follow";
+    let zoomOffset = 0;
+    let mode = "overview";       // overview (vue d'ensemble), follow (suivi), free (à la main)
+    let base = inFrance ? "photo" : "osm";
+    let metric = "pace";
+    let revealAll = true;        // toute la trace, ou seulement la partie parcourue
+    let lastT = null, raf = null;
+    const calm = lite || matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const at = (arr, x) => {
+      const i = Math.min(n - 2, Math.floor(x)), u = x - i;
+      const a = arr[i], b = arr[i + 1];
+      if (a == null || b == null) return a ?? b;
+      return lerp(a, b, u);
+    };
+
+    // ---------- caméra ----------
+    // Le plan de vol est calculé d'avance (survol_scene.js). Tout changement (vue, vitesse, saut
+    // sur le profil, fin) part de la caméra affichée : l'écart au nouveau plan se résorbe en douceur.
+    // part de la hauteur prise par le panneau du bas : la scène est cadrée au-dessus
+    // (sur mobile, la légende est posée juste au-dessus du panneau et compte avec lui)
+    const tops = [$(".fly-bottom").offsetTop, $(".fly-legend").offsetTop].filter((y) => y > size().height * 0.3);
+    const panel = clamp(1 - (Math.min(...tops) - 8) / size().height, 0.15, 0.5);
+    let plan = null, planKey = "", needs = {}, loadedUpTo = -1;
+    function flight() {
+      const duration = baseDuration / SPEEDS[speedIdx];
+      const key = `${view}/${speedIdx}/${zoomOffset}`;
+      if (plan && key === planKey) return plan;
+      // plus le survol va vite, plus la caméra prend de la hauteur : un écran défile en 4,5 s au moins,
+      // le mouvement reste lisible et les tuiles ont le temps d'arriver
+      const metres = (n - 1) * T.step_m;
+      const v = VIEWS[view] || VIEWS.follow;
+      const screen = clamp(metres / duration * 4.5, 480, 6000);
+      const distance = clamp(screen * 1.3 * v.far * 2 ** -zoomOffset, 250, 16000);
+      const frac = plan ? tau / plan.duration : 0;
+      plan = scene.planFlight({ track, ground, duration, distance, pitch: v.pitch, shift: panel * 0.6 });
+      planKey = key;
+      tau = frac * duration;
+      needs = {};
+      loadedUpTo = -1;
+      return plan;
+    }
+    const overview = scene.planOverview({ track, ground, aspect: size().width / size().height, shift: panel });
+    let orbit = 0, orbitLeft = 0;                  // rotation lente de la vue d'ensemble
+    let cam = { ...overview };
+    let shift = null;                              // écart à résorber : { from, start, duration }
+    const wanted = () => mode === "overview" ? { ...overview, b: overview.b + orbit } : scene.planAt(flight(), tau);
+    function glide(seconds) {
+      shift = { from: { ...cam }, left: seconds, total: seconds };
+      if (seconds < 1.5) return;
+      // tuiles des vues intermédiaires, demandées dès le départ du mouvement
+      for (const e of [1, 0.75, 0.5, 0.25]) for (const key of keysFor(between(shift.from, wanted(), e))) cache.load(key);
+    }
+    const between = (a, to, e) => ({ x: lerp(a.x, to.x, e), y: lerp(a.y, to.y, e), z: lerp(a.z, to.z, e), p: lerp(a.p, to.p, e),
+      s: lerp(a.s, to.s, e), b: a.b + scene.wrap180(to.b - a.b) * e, d: Math.exp(lerp(Math.log(a.d), Math.log(to.d), e)) });
+    function stepCamera(dt) {
+      const to = wanted();
+      if (!shift) { cam = to; return; }
+      shift.left -= dt;
+      const u = clamp(1 - shift.left / shift.total, 0, 1), e = u * u * u * (u * (6 * u - 15) + 10);
+      cam = between(shift.from, to, e);
+      // pendant un vol d'approche, ne jamais passer sous le relief
+      for (let k = 0; k < 12; k++) {
+        const eye = scene.eyeOf(cam);
+        if (eye[2] > ground(eye[0], eye[1]) + 50 || cam.p <= 10) break;
+        cam.p -= 4;
+      }
+      if (u >= 1) shift = null;
+    }
+    const cameraOptions = (c) => {
+      const [lng, lat] = frame.toLngLat(c.x, c.y);
+      return { center: [lng, lat], elevation: c.z, bearing: ((c.b % 360) + 360) % 360, pitch: c.p,
+               zoom: scene.zoomFor(c.d, size().height, lat),
+               padding: { top: 0, bottom: c.s * size().height, left: 0, right: 0 } };
+    };
+    // caméra déplacée à la main : relue sur la carte
+    function readCamera() {
+      const c = map.getCenter(), [x, y] = frame.fromLngLat(c.lng, c.lat);
+      const z0 = scene.zoomFor(1, size().height, c.lat);
+      cam = { x, y, z: map.getCenterElevation(), b: map.getBearing(), p: map.getPitch(), d: 2 ** (z0 - map.getZoom()),
+              s: (map.getPadding().bottom || 0) / size().height };
+    }
+
+    // ---------- préchargement ----------
+    const view3d = (c, opts) => scene.tilesFor(c, { frame, ground, ...size(), ...opts });
+    function keysFor(c, spread = true) {
+      const keys = [];
+      if (base !== "osm") {
+        for (const [z, x, y] of view3d(c, { tileSize: 256, maxzoom: 18 })) keys.push(cache.key(base, z, x, y));
+        for (const [z, x, y] of view3d(c, { tileSize: 256, maxzoom: BASE_ZOOM })) keys.push(cache.key(base, z, x, y));
+      }
+      if (spread) for (const [z, x, y] of view3d(c, { tileSize: 512, maxzoom: relief.z, floor: true })) keys.push(cache.key("dem", z, x, y));
+      return keys;
+    }
+    // tuiles de chaque demi-seconde de survol, calculées au fur et à mesure
+    function needsAt(k) {
+      const key = `${base}/${k}`;
+      return needs[key] ||= keysFor(scene.planAt(flight(), Math.min(k / 2, flight().duration)));
+    }
+    function preload(seconds) {
+      const from = Math.floor(tau * 2), to = Math.min(Math.ceil(flight().duration * 2), from + seconds * 2);
+      if (loadedUpTo < from || loadedUpTo > to) loadedUpTo = from - 1;
+      // deux demi-secondes au plus par image : le calcul reste invisible
+      for (let k = 0; k < 2 && loadedUpTo < to; k++) for (const key of needsAt(++loadedUpTo)) cache.load(key);
+    }
+    const readyAt = (t) => needsAt(Math.floor(t * 2)).every((key) => cache.settled(key));
+
+    // ouverture : tuiles de la vue d'ensemble et des premières secondes, avant même de créer la
+    // carte (sinon elle se redessine à chaque tuile reçue)
+    const first = new Set([...keysFor(overview), ...Array.from({ length: 9 }, (_, k) => needsAt(k)).flat()]);
+    let got = 0;
+    await Promise.race([
+      Promise.all([...first].map((key) => cache.load(key).catch(() => {}).then(() => progress(0.4 + 0.6 * ++got / first.size)))),
+      new Promise((ok) => setTimeout(ok, 9000)),
+    ]);
 
     // ---------- carte ----------
-    const photoTiles = inFrance ? [ign("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg")]
-      : ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"];
+    const raster = (kind, maxzoom, attribution) =>
+      ({ type: "raster", tiles: [`fly://${kind}/{z}/{x}/{y}`], tileSize: 256, maxzoom, attribution });
+    const dem = { type: "raster-dem", tiles: ["fly://dem/{z}/{x}/{y}"], tileSize: 256, maxzoom: relief.z, encoding: "terrarium" };
+    const visibility = (id) => ({ visibility: id === base ? "visible" : "none" });
     const map = new maplibregl.Map({
-      container: $(".fly-map"),
-      pixelRatio: renderRatio(),
+      container: mapEl,
+      pixelRatio: ratio,
       maxPitch: 82,
-      attributionControl: { compact: true },
+      renderWorldCopies: false,
+      centerClampedToGround: false,          // l'altitude visée vient du plan de vol, lissée
+      canvasContextAttributes: { antialias: !lite && ratio < 1.5 },
+      attributionControl: false,
       cooperativeGestures: true,
       locale: {
         "CooperativeGesturesHandler.WindowsHelpText": "Ctrl + molette pour zoomer",
@@ -189,110 +335,85 @@
       style: {
         version: 8,
         sources: {
-          photo: { type: "raster", tiles: photoTiles, tileSize: 256, maxzoom: inFrance ? 18 : 19,
-                   attribution: inFrance ? "© IGN" : "© contributeurs OpenStreetMap" },
-          plan: { type: "raster", tiles: [ign("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png")], tileSize: 256,
-                  maxzoom: 18, attribution: "© IGN" },
+          // couche de fond en basse résolution, vite chargée : jamais de trou pendant le survol
+          "photo-low": raster("photo", BASE_ZOOM, "© IGN"), photo: raster("photo", 18, "© IGN"),
+          "plan-low": raster("plan", BASE_ZOOM, "© IGN"), plan: raster("plan", 18, "© IGN"),
+          // OSM interdit le préchargement en masse : tuiles demandées par la carte seulement
           osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
                  maxzoom: 19, attribution: "© contributeurs OpenStreetMap" },
-          dem: { type: "raster-dem", tiles: [TERRAIN], tileSize: 256, maxzoom: 15, encoding: "terrarium",
-                 attribution: "Relief : Mapzen, AWS Terrain Tiles" },
-          shade: { type: "raster-dem", tiles: [TERRAIN], tileSize: 256, maxzoom: 15, encoding: "terrarium" },
+          dem: { ...dem, attribution: "Relief : Mapzen, AWS Terrain Tiles" }, shade: dem,
         },
         layers: [
-          { id: "bg", type: "background", paint: { "background-color": "#1d2228" } },
-          { id: "photo", type: "raster", source: "photo", paint: { "raster-fade-duration": 200 } },
-          { id: "plan", type: "raster", source: "plan", layout: { visibility: "none" } },
-          { id: "osm", type: "raster", source: "osm", layout: { visibility: "none" } },
-          { id: "shade", type: "hillshade", source: "shade", layout: { visibility: "none" },
-            paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": "#2b2f36" } },
+          { id: "bg", type: "background", paint: { "background-color": "#39423a" } },
+          ...["photo", "plan"].flatMap((id) => (lite ? [""] : ["-low", ""]).map((s) => (
+            { id: id + s, type: "raster", source: id + s, layout: visibility(id),
+              paint: id === "photo" ? { "raster-saturation": 0.15, "raster-contrast": 0.04, "raster-brightness-min": 0.07 } : {} }))),
+          { id: "osm", type: "raster", source: "osm", layout: visibility("osm") },
+          ...(lite ? [] : [{ id: "shade", type: "hillshade", source: "shade",
+            paint: { "hillshade-exaggeration": 0.28, "hillshade-shadow-color": "#1a2030", "hillshade-highlight-color": "#fff4dc",
+                     "hillshade-accent-color": "#1a2030" } }]),
         ],
         terrain: { source: "dem", exaggeration: EXAGGERATION },
         sky: {
-          "sky-color": "#6fa8dc", "horizon-color": "#dbe9f6", "fog-color": "#e8eef5",
-          "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.75, "atmosphere-blend": 0.9,
+          "sky-color": "#4f8fd0", "horizon-color": "#dfeaf4", "fog-color": "#d5e2ee",
+          "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.45, "atmosphere-blend": 0,
         },
       },
-      bounds: bounds(), fitBoundsOptions: { padding: 40, pitch: 0 },
+      ...cameraOptions(cam),
     });
+    map.setVerticalFieldOfView(scene.FOV);
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: false }), "top-right");
-
-    function bounds() {
-      let w = 180, s = 90, e = -180, nn = -90;
-      for (let i = 0; i < n; i++) {
-        w = Math.min(w, T.lon[i]); e = Math.max(e, T.lon[i]);
-        s = Math.min(s, T.lat[i]); nn = Math.max(nn, T.lat[i]);
-      }
-      return [[w, s], [e, nn]];
-    }
-    const coords = T.lat.map((la, i) => [T.lon[i], la]);
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
+    host.__fly = { map, cache, seek, n, get cam() { return cam; }, get plan() { return plan; } };     // diagnostic
 
     // ---------- couleurs de la trace ----------
     const ramps = {};
-    function rampFor(metric) {
-      if (!(metric in ramps)) ramps[metric] = buildRamp(metric);
-      return ramps[metric];
+    function rampFor(m) {
+      if (!(m in ramps)) ramps[m] = buildRamp(m);
+      return ramps[m];
     }
-    function buildRamp(metric) {
-      const conf = RAMPS[metric];
-      const values = T[metric];
+    function buildRamp(m) {
+      const conf = RAMPS[m];
+      const values = T[m];
       const sorted = values.filter((v) => v != null).sort((a, b) => a - b);
       if (!sorted.length) return null;
       let lo = quantile(sorted, 0.05), hi = quantile(sorted, 0.95);
-      if (conf.symmetric) { const m = Math.max(Math.abs(lo), Math.abs(hi), 5); lo = -m; hi = m; }
+      if (conf.symmetric) { const s = Math.max(Math.abs(lo), Math.abs(hi), 5); lo = -s; hi = s; }
       if (hi - lo < 1e-6) hi = lo + 1;
       const color = (v) => mix(conf.colors, conf.invert ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo));
-      return { conf, lo, hi, color, metric };
+      return { conf, lo, hi, color, metric: m };
     }
-    const stopCache = {};
-    function colorStops(ramp) {
-      if (stopCache[ramp.metric]) return stopCache[ramp.metric];
-      const stops = Math.min(n, 240);
-      const out = [];
-      let last = null;
-      for (let k = 0; k < stops; k++) {
-        const i = Math.round((k / (stops - 1)) * (n - 1));
-        // moyenne sur le tronçon : couleur stable, pas de clignotement
-        const a = Math.max(0, i - Math.ceil(n / stops / 2)), b = Math.min(n - 1, i + Math.ceil(n / stops / 2));
-        let sum = 0, cnt = 0;
-        for (let j = a; j <= b; j++) if (T[ramp.metric][j] != null) { sum += T[ramp.metric][j]; cnt++; }
-        const v = cnt ? sum / cnt : last;
-        if (v != null) last = v;
-        out.push([k / (stops - 1), v == null ? "#ffffff" : ramp.color(v)]);
-      }
-      return (stopCache[ramp.metric] = out);
+    // une couleur par point, moyennée sur une centaine de mètres : pas de clignotement
+    function trackColors(ramp) {
+      const v = T[ramp.metric];
+      let last = v.find((x) => x != null);
+      const filled = scene.smooth(v.map((x) => (last = x ?? last)), 40 / T.step_m);
+      return Array.from(filled, (x) => hex(ramp.color(x)).map((c) => c / 255));
     }
-    // dégradé de la trace, dessinée jusqu'à la fraction upTo de sa longueur (le reste transparent)
-    const NONE = "rgba(0,0,0,0)";
-    function gradientExpr(stops, upTo = 1) {
-      const expr = ["interpolate", ["linear"], ["line-progress"]];
-      if (upTo >= 1) { stops.forEach(([p, c]) => expr.push(p, c)); return expr; }
-      const cut = Math.max(upTo, 1e-4);
-      let i = 0;
-      for (; i < stops.length && stops[i][0] < cut; i++) expr.push(stops[i][0], stops[i][1]);
-      const c = stops[Math.min(i, stops.length - 1)][1];
-      expr.push(cut, c);
-      if (cut + 1e-4 < 1) expr.push(cut + 1e-4, NONE, 1, NONE);
-      return expr;
+
+    // ---------- trace et coureur (même calque, même position) ----------
+    const dots = [{ i: 0, color: [0.17, 0.62, 0.27], r: 13, core: 0.62 },
+                  { i: n - 1, color: [0.85, 0.16, 0.16], r: 13, core: 0.62 }];
+    for (let k = 1, i = 0; k < totalKm - 0.1 && totalKm <= 80; k++) {
+      while (i < n - 1 && km[i] < k) i++;
+      dots.unshift({ i, color: [0.1, 0.12, 0.15], r: 7, core: 0.6 });
     }
-    let revealed = 1;               // part de la trace affichée (1 : toute)
-    function setReveal(upTo) {
-      const ramp = rampFor(metric);
-      if (!ramp || !map.getLayer("track")) return;
-      revealed = upTo;
-      map.setPaintProperty("track", "line-gradient", gradientExpr(colorStops(ramp), upTo));
-      map.setPaintProperty("track-shadow", "line-gradient",
-                           gradientExpr([[0, "#000000"], [1, "#000000"]], upTo));
-      endPin?.getElement().classList.toggle("is-hidden", upTo < 0.999);
-    }
+    const layer = scene.trackLayer({ frame, track, dots, state: {
+      get f() { return f; },
+      head: () => revealAll ? n - 1 : f,
+      tail: () => revealAll ? 0 : 0.6 * (n - 1) / flight().duration,
+      ref: () => mode === "follow" ? cam.d : cam.d * 0.9,
+      eye: () => scene.eyeOf(cam),
+    } });
+
     const fmtMetric = { pace: paceLabel, hr: (v) => `${Math.round(v)}`, grade: (v) => `${v > 0 ? "+" : ""}${Math.round(v)} %`,
                         alt: (v) => `${fr(v)} m` };
-    let metric = "pace";
     function setMetric(m) {
       const ramp = rampFor(m);
       if (!ramp) return;
       metric = m;
-      setReveal(revealed);
+      layer.setColors(trackColors(ramp));
+      map.triggerRepaint();
       field("legend-label").textContent = ramp.conf.label;
       $(".fly-legend i").style.background = `linear-gradient(90deg, ${ramp.conf.colors.join(",")})`;
       const [lo, hi] = ramp.conf.invert ? [ramp.hi, ramp.lo] : [ramp.lo, ramp.hi];
@@ -302,257 +423,176 @@
       drawProfile();
     }
 
-    function setBase(b) {
-      ["photo", "plan", "osm"].forEach((id) => map.setLayoutProperty(id, "visibility", id === b ? "visible" : "none"));
-      map.setLayoutProperty("shade", "visibility", b === "photo" ? "none" : "visible");
+    async function setBase(b) {
+      base = b;
+      loadedUpTo = -1;
       host.querySelectorAll("[data-base]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.base === b)));
-    }
-
-    // ---------- marqueurs ----------
-    const pin = (cls, title) => {
-      const el = document.createElement("div");
-      el.className = `fly-pin ${cls}`;
-      el.title = title;
-      return el;
-    };
-    const runnerEl = document.createElement("div");
-    runnerEl.className = "fly-runner";
-    runnerEl.innerHTML = "<i></i><b></b>";
-    let runner = null, endPin = null;
-
-    map.on("load", () => {
-      map.addSource("track", { type: "geojson", lineMetrics: true,
-        data: { type: "Feature", geometry: { type: "LineString", coordinates: coords } } });
-      map.addSource("comet", { type: "geojson", lineMetrics: true,
-        data: { type: "Feature", geometry: { type: "LineString", coordinates: coords.slice(0, 2) } } });
-      map.addLayer({ id: "track-shadow", type: "line", source: "track",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-gradient": "#000", "line-opacity": 0.45, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 16, 10],
-                 "line-blur": 3 } });
-      map.addLayer({ id: "track", type: "line", source: "track",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.5, 16, 6], "line-gradient": "#fff" } });
-      map.addLayer({ id: "comet-glow", type: "line", source: "comet",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": "#fff", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 8, 16, 18], "line-blur": 8,
-                 "line-gradient": ["interpolate", ["linear"], ["line-progress"], 0, "rgba(255,255,255,0)", 1, "rgba(255,255,255,0.75)"] } });
-      map.addLayer({ id: "comet", type: "line", source: "comet",
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 4],
-                 "line-gradient": ["interpolate", ["linear"], ["line-progress"], 0, "rgba(255,255,255,0)", 1, "#ffffff"] } });
-      new maplibregl.Marker({ element: pin("fly-start", "Départ"), opacityWhenCovered: "0.4" }).setLngLat(coords[0]).addTo(map);
-      endPin = new maplibregl.Marker({ element: pin("fly-end", "Arrivée"), opacityWhenCovered: "0.4" }).setLngLat(coords[n - 1]).addTo(map);
-      runner = new maplibregl.Marker({ element: runnerEl, opacityWhenCovered: "0.7" }).setLngLat(coords[0]).addTo(map);
-      setMetric(metric);
-      setBase(inFrance ? "photo" : "osm");
-      // présentation : la trace entière, inclinée
-      map.fitBounds(bounds(), { padding: { top: 60, bottom: 140, left: 40, right: 40 }, pitch: 55,
-                                bearing: -20, duration: 2200, essential: true });
-      update(true);
-    });
-
-    // ---------- état du survol ----------
-    let f = 0;                   // position : indice (fractionnaire) dans la trace
-    let playing = false;
-    let speedIdx = 1;
-    let view = "follow";
-    let zoomOffset = 0;
-    let attached = false;        // la caméra suit le coureur
-    let camPitch = VIEWS.follow.pitch;
-    let camBearing = 0;
-    let lastT = null;
-    let raf = null;
-    let transition = false;
-
-    const at = (arr, x) => {
-      const i = Math.min(n - 2, Math.floor(x)), u = x - i;
-      const a = arr[i], b = arr[i + 1];
-      if (a == null || b == null) return a ?? b;
-      return lerp(a, b, u);
-    };
-    const posAt = (x) => [at(T.lon, x), at(T.lat, x)];
-
-    // ---------- relief entre la caméra et le coureur ----------
-    function clearPitch(center, bearing, wanted, zoom) {
-      if (!map.terrain) return wanted;
-      const cam = map.transform.cameraToCenterDistance || map.getCanvas().clientHeight * 1.5;
-      const mpp = 40075016.686 * Math.cos(center[1] * Math.PI / 180) / (512 * 2 ** zoom);
-      const dist = cam * mpp;                                  // distance caméra-coureur (m)
-      const q = (lng, lat) => map.queryTerrainElevation([lng, lat]);
-      const base = q(center[0], center[1]);
-      if (base == null) return wanted;
-      const ahead = posAt(Math.min(n - 1, f + 250 / T.step_m));
-      const baseAhead = q(ahead[0], ahead[1]) ?? base;
-      const rad = bearing * Math.PI / 180;
-      const mLat = 1 / 111195, mLng = mLat / Math.cos(center[1] * Math.PI / 180);
-      const dLng = -Math.sin(rad) * mLng, dLat = -Math.cos(rad) * mLat;          // vers l'arrière
-      const margin = 25 * EXAGGERATION;
-      for (let p = wanted; p >= 12; p -= 6) {
-        const back = dist * Math.sin(p * Math.PI / 180), up = dist * Math.cos(p * Math.PI / 180);
-        const camLng = center[0] + dLng * back, camLat = center[1] + dLat * back, camAlt = base + up;
-        let blocked = false;
-        for (let k = 1; k <= 8 && !blocked; k++) {
-          const u = k / 8;
-          // vers le coureur
-          const e1 = q(lerp(center[0], camLng, u), lerp(center[1], camLat, u));
-          if (e1 != null && e1 > lerp(base, camAlt, u) - margin * Math.min(1, u * 3)) blocked = true;
-          // vers la trace 250 m plus loin
-          const e2 = q(lerp(ahead[0], camLng, u), lerp(ahead[1], camLat, u));
-          if (u < 1 && e2 != null && e2 > lerp(baseAhead, camAlt, u) - margin * Math.min(1, u * 3)) blocked = true;
-        }
-        if (!blocked) return p;
+      // l'ancien fond reste affiché le temps de télécharger le nouveau
+      if (host.classList.contains("is-ready")) {
+        await Promise.race([Promise.all(keysFor(cam, false).map((key) => cache.load(key).catch(() => {}))),
+                            new Promise((ok) => setTimeout(ok, 3000))]);
+        if (base !== b) return;
       }
-      return 12;
-    }
-
-    let pitchCheckedAt = 0, pitchWanted = VIEWS.follow.pitch;
-    function cameraFor(x, dt) {
-      const v = VIEWS[view];
-      const center = posAt(x);
-      const zoom = v.zoom + zoomOffset;
-      const targetBearing = at(T.heading, x);
-      const k = dt == null ? 1 : 1 - Math.exp(-dt / 0.6);
-      camBearing = dt == null ? targetBearing : camBearing + (targetBearing - camBearing) * k;
-      // le relief n'est testé que 6 fois par seconde : la caméra s'y ajuste en douceur
-      const now = performance.now();
-      if (dt == null || now - pitchCheckedAt > 160) {
-        pitchCheckedAt = now;
-        pitchWanted = clearPitch(center, camBearing, v.pitch, zoom);
-      }
-      const wanted = pitchWanted;
-      // s'incliner vite quand le relief masque, revenir lentement
-      const tau = wanted < camPitch ? 0.25 : 1.6;
-      camPitch = dt == null ? wanted : camPitch + (wanted - camPitch) * (1 - Math.exp(-dt / tau));
-      const h = map.getCanvas().clientHeight;
-      return { center, zoom, bearing: camBearing % 360, pitch: camPitch, padding: { top: h * v.lift, bottom: 0, left: 0, right: 0 } };
+      ["photo", "plan", "osm"].forEach((id) => [id, `${id}-low`].forEach((l) => {
+        if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", id === b ? "visible" : "none");
+      }));
     }
 
     // ---------- affichage ----------
-    let lastReveal = 0, lastHud = 0, cometAt = -1, cometTime = 0;
-    function update(force) {
-      const pos = posAt(f);
-      runner?.setLngLat(pos);
+    let lastHud = 0;
+    function updateHud(force) {
       const now = performance.now();
-      if (force || Math.floor(f) !== cometAt || now - cometTime > 120) {
-        cometAt = Math.floor(f);
-        cometTime = now;
-        const tail = Math.max(0, f - 300 / T.step_m);
-        const pts = [];
-        for (let i = Math.ceil(tail); i < f; i++) pts.push(coords[i]);
-        pts.push(pos);
-        if (pts.length < 2) pts.unshift(coords[0]);
-        map.getSource("comet")?.setData({ type: "Feature", geometry: { type: "LineString", coordinates: pts } });
+      if (!force && now - lastHud < 100) return;
+      lastHud = now;
+      field("km").textContent = fr(at(km, f), 2);
+      field("time").textContent = chrono(at(T.time_s, f));
+      const pc = at(T.pace, f);
+      field("pace").textContent = pc ? `${paceLabel(pc)} /km` : "—";
+      if (hasHr) { const h = at(T.hr, f); field("hr").textContent = h ? `${Math.round(h)} bpm` : "—"; }
+      if (hasAlt) {
+        const a = at(T.alt, f), g = at(T.grade, f);
+        field("alt").textContent = a != null ? `${fr(a)} m` : "—";
+        field("grade").textContent = g != null ? `${g > 0.5 ? "+" : ""}${fr(g, 0)} %` : "—";
+        field("grade").dataset.sign = g > 3 ? "up" : g < -3 ? "down" : "";
       }
-      if (revealed < 1 && (force || now - lastReveal > 100)) { lastReveal = now; setReveal(f / (n - 1)); }
-      if (force || now - lastHud > 120) {
-        lastHud = now;
-        field("km").textContent = fr(at(km, f), 2);
-        field("time").textContent = chrono(at(T.time_s, f));
-        const pc = at(T.pace, f);
-        field("pace").textContent = pc ? `${paceLabel(pc)} /km` : "—";
-        if (hasHr) { const h = at(T.hr, f); field("hr").textContent = h ? `${Math.round(h)} bpm` : "—"; }
-        if (hasAlt) {
-          const a = at(T.alt, f), g = at(T.grade, f);
-          field("alt").textContent = a != null ? `${fr(a)} m` : "—";
-          field("grade").textContent = g != null ? `${g > 0.5 ? "+" : ""}${fr(g, 0)} %` : "—";
-          field("grade").dataset.sign = g > 3 ? "up" : g < -3 ? "down" : "";
-        }
-        drawProfile();
-      }
+      drawProfile();
     }
 
-    function frame(t) {
+    // appareil trop lent : la résolution baisse par paliers, la fluidité d'abord
+    let pixelRatio = ratio, slow = 0, seen = 0;
+    function watchFps(dt) {
+      seen++;
+      if (dt > 0.03) slow++;
+      if (seen < 60) return;
+      if (slow > 30 && pixelRatio > 0.8) { pixelRatio = Math.max(0.75, pixelRatio * 0.75); map.setPixelRatio(pixelRatio); }
+      seen = slow = 0;
+    }
+
+    let shownAt = 0;                       // dernière image où la carte avait toutes ses tuiles
+    function advance(dt) {
+      const p = flight();
+      if (mode === "follow") preload(14);
+      // une tuile du passage suivant manque : ralentir en douceur plutôt que montrer un trou
+      if (lite || base === "osm" || map.areTilesLoaded()) shownAt = performance.now();
+      const ready = readyAt(Math.min(tau + 0.8, p.duration)) && readyAt(tau) && performance.now() - shownAt < 700;
+      const goal = mode === "free" || ready ? 1 : 0.1;
+      const ending = clamp((p.duration - tau) / 1.5, 0.15, 1);
+      const approach = shift && shift.total > 2 ? clamp(0.15 + 0.85 * (1 - shift.left / shift.total), 0, 1) : 1;
+      rate += (goal * approach - rate) * (1 - Math.exp(-dt / 0.45));
+      tau = Math.min(p.duration, tau + dt * rate * ending);
+      f = tau / p.duration * (n - 1);
+      if (tau >= p.duration - 0.01) finish();
+    }
+
+    function frameLoop(t) {
       raf = null;
-      // la progression suit l'horloge, même si l'affichage saccade (appareil lent)
-      const dt = lastT == null ? 0.016 : Math.min(1, (t - lastT) / 1000);
+      const dt = lastT == null ? 0.016 : clamp((t - lastT) / 1000, 0.001, lite ? 1 : 0.25);
+      if (lastT != null && !lite) watchFps(dt);
       lastT = t;
-      // une animation de MapLibre interrompue (easeTo, fitBounds) peut laisser l'altitude du centre
-      // figée : le coureur serait alors dessiné hors du cadre. En suivi, elle doit suivre le sol.
-      if ((attached || transition) && map._elevationFreeze) map._elevationFreeze = false;
-      if (transition) {
-        // vol d'approche jusqu'à la caméra de suivi, interpolé ici (jumpTo, sans gel de l'altitude)
-        const u = clamp((t - transition.start) / transition.duration, 0, 1);
-        const e = u * u * (3 - 2 * u);
-        const to = cameraFor(f, null);
-        const a = transition.from;
-        let db = ((to.bearing - a.bearing) % 360 + 540) % 360 - 180;          // plus court chemin
-        map.jumpTo({ center: [lerp(a.center[0], to.center[0], e), lerp(a.center[1], to.center[1], e)],
-                     zoom: lerp(a.zoom, to.zoom, e), bearing: a.bearing + db * e, pitch: lerp(a.pitch, to.pitch, e),
-                     padding: { top: lerp(a.top, to.padding.top, e), bottom: 0, left: 0, right: 0 } });
-        if (u >= 1) { transition = false; attached = true; camBearing = at(T.heading, f); }
-      } else if (playing) {
-        f = Math.min(n - 1, f + dt * (n - 1) / baseDuration * SPEEDS[speedIdx]);
-        if (f >= n - 1) finish();
+      if (playing) advance(dt);
+      if (mode === "overview" && orbitLeft > 0 && !shift) {
+        // démarrage et arrêt progressifs de la rotation
+        orbit += 5 * dt * Math.min(1, orbitLeft / 3, (ORBIT_S - orbitLeft) / 3 + 0.05);
+        orbitLeft -= dt;
       }
-      if (attached && !transition && view !== "free") map.jumpTo(cameraFor(Math.min(f, n - 1), Math.min(dt, 0.1)));
-      update(false);
-      if (playing || transition) raf = requestAnimationFrame(frame);
+      if (mode !== "free") { stepCamera(dt); map.jumpTo(cameraOptions(cam)); }
+      // dessin immédiat : carte, trace et coureur dans le même état
+      map.redraw();
+      updateHud(false);
+      if (playing || shift || (mode === "overview" && orbitLeft > 0)) kick();
     }
-    const kick = () => { if (!raf) { lastT = null; raf = requestAnimationFrame(frame); } };
+    function kick() {
+      if (raf) return;
+      raf = lite ? setTimeout(() => requestAnimationFrame(frameLoop), 400) : requestAnimationFrame(frameLoop);
+    }
+    function wake() { if (!raf) { lastT = null; kick(); } }
 
-    function attach() {
-      if (view === "free") { attached = false; return; }
-      map.stop();
-      const c = map.getCenter();
-      transition = { start: performance.now(), duration: 1800,
-                     from: { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(),
-                             pitch: map.getPitch(), top: map.getPadding().top || 0 } };
-      kick();
+    function setMode(m) {
+      mode = m;
+      map.setCenterClampedToGround(m === "free");
+    }
+    function follow(seconds) {
+      if (view === "free") return;
+      if (mode === "free") { map.stop(); readCamera(); }
+      setMode("follow");
+      glide(seconds);
+      wake();
+    }
+    function toFree() {
+      if (mode === "free") return;
+      shift = null; orbitLeft = 0;
+      setMode("free");
+      host.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === "free")));
+      view = "free";
     }
 
     function play() {
-      if (f >= n - 1) f = 0;
-      // la trace se dévoile au fil du survol
-      const beginReveal = () => { if (revealed >= 1) setReveal(Math.max(f / (n - 1), 1e-4)); };
-      if (map.getLayer("track")) beginReveal();
+      if (f >= n - 1.01) { f = 0; tau = 0; }
+      revealAll = false;
       playing = true;
+      rate = 0;
       host.classList.add("is-playing");
       $(".fly-play").setAttribute("aria-label", "Mettre en pause");
-      if (!map.loaded() && !map.getSource("track")) { map.once("load", () => { beginReveal(); attach(); }); return; }
-      if (view !== "free" && !attached) attach();
-      kick();
+      if (view !== "free" && mode !== "follow") follow(2.5);
+      immerse();
+      wake();
     }
     function pause() {
       playing = false;
-      host.classList.remove("is-playing");
+      host.classList.remove("is-playing", "is-immersed");
       $(".fly-play").setAttribute("aria-label", "Lancer le survol");
     }
     function finish() {
       pause();
-      attached = false;
-      setReveal(1);
-      setTimeout(() => map.fitBounds(bounds(), { padding: { top: 60, bottom: 140, left: 40, right: 40 }, pitch: 50,
-                                                bearing: map.getBearing(), duration: 2600, essential: true }), 600);
+      f = n - 1; tau = flight().duration;
+      revealAll = true;
+      if (mode === "free") { updateHud(true); return; }
+      // recul jusqu'à la vue d'ensemble, face au côté déjà visible, puis rotation lente
+      setMode("overview");
+      orbit = 0;
+      orbitLeft = calm ? 0 : ORBIT_S;
+      glide(4);
+      updateHud(true);
     }
     function seek(x) {
       f = clamp(x, 0, n - 1);
-      if (attached && view !== "free") { camBearing = at(T.heading, f); map.jumpTo(cameraFor(f, null)); }
-      update(true);
+      tau = f / (n - 1) * flight().duration;
+      if (mode === "follow") { glide(0.7); wake(); }
+      updateHud(true);
+      map.triggerRepaint();
     }
 
     function setView(v) {
+      if (v === "free") { toFree(); return; }
       view = v;
       host.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === v)));
-      if (v === "free") { attached = false; map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 }); }
-      else if (playing || attached) attach();
+      if (playing || mode !== "overview") follow(1.8);
     }
 
-    // une interaction à la souris pendant le suivi : passage en vue libre
-    map.on("dragstart", (e) => { if (e.originalEvent && attached) setView("free"); });
-    map.on("rotatestart", (e) => { if (e.originalEvent && attached) setView("free"); });
+    // en lecture, sans geste pendant 3 s, les réglages s'effacent
+    let idle = null;
+    function immerse() {
+      clearTimeout(idle);
+      host.classList.remove("is-immersed");
+      if (playing) idle = setTimeout(() => { if (playing) host.classList.add("is-immersed"); }, 3000);
+    }
+    ["pointermove", "pointerdown", "keydown", "focusin"].forEach((e) => host.addEventListener(e, immerse));
+
+    // une interaction à la souris : passage en vue libre
+    for (const e of ["dragstart", "rotatestart", "pitchstart", "zoomstart"]) map.on(e, (ev) => { if (ev.originalEvent) toFree(); });
     // en suivi, la molette (avec Ctrl, ou seule en plein écran) rapproche ou éloigne la caméra
     let wheelSum = 0;
+    function changeZoom(d) { zoomOffset = clamp(zoomOffset + d, -2.5, 2); follow(0.9); }
     map.getContainer().addEventListener("wheel", (e) => {
-      if (!attached || view === "free") return;
+      if (mode !== "follow") return;
       const full = document.fullscreenElement === host || host.classList.contains("fly-max");
       if (!full && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       e.stopPropagation();
       wheelSum += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
       if (Math.abs(wheelSum) < 40) return;
-      zoomOffset = clamp(zoomOffset + (wheelSum < 0 ? 0.25 : -0.25), -3, 2);
+      changeZoom(wheelSum < 0 ? 0.25 : -0.25);
       wheelSum = 0;
-      if (!playing) map.jumpTo(cameraFor(f, null));
     }, { passive: false, capture: true });
 
     // ---------- profil (bas de l'écran) ----------
@@ -655,10 +695,12 @@
       else if (b.dataset.act === "speed") {
         speedIdx = (speedIdx + 1) % SPEEDS.length;
         b.textContent = `${fr(SPEEDS[speedIdx], SPEEDS[speedIdx] < 1 ? 1 : 0)}×`;
+        flight();
+        if (mode === "follow") follow(1.8);
       } else if (b.dataset.act === "zoom-in" || b.dataset.act === "zoom-out") {
         const d = b.dataset.act === "zoom-in" ? 0.5 : -0.5;
-        if (view === "free" || !attached) map.easeTo({ zoom: map.getZoom() + d, duration: 300 });
-        else { zoomOffset = clamp(zoomOffset + d, -3, 2); if (!playing) map.jumpTo(cameraFor(f, null)); }
+        if (mode === "follow") changeZoom(d);
+        else { toFree(); map.easeTo({ zoom: map.getZoom() + d, duration: 300 }); }
       } else if (b.dataset.act === "full") toggleFull();
     });
     host.tabIndex = 0;
@@ -684,10 +726,27 @@
       full ? map.cooperativeGestures.disable() : map.cooperativeGestures.enable();
       setTimeout(resize, 60);
     });
-    function resize() { map.resize(); drawProfile(); }
+    function resize() { map.resize(); needs = {}; loadedUpTo = -1; drawProfile(); if (mode !== "free") map.jumpTo(cameraOptions(cam)); }
     new ResizeObserver(() => resize()).observe(host);
 
+    // ---------- ouverture ----------
     setView("follow");
+    await new Promise((ok, ko) => {
+      map.once("style.load", ok);
+      setTimeout(() => ko(new Error("la carte ne répond pas")), 20000);
+    });
+    // même règle de détail que le préchargement
+    for (const id of ["photo", "photo-low", "plan", "plan-low", "dem", "shade"]) map.getSource(id).calculateTileZoom = scene.tileZoom;
+    map.addLayer(layer);
+    if (lite && map.terrain) map.terrain.qualityFactor = 1;       // textures du relief moins fines
+    setMetric(metric);
+    setBase(base);
+    if (!map.loaded()) await Promise.race([new Promise((ok) => map.once("idle", ok)), new Promise((ok) => setTimeout(ok, 2500))]);
+    updateHud(true);
+    host.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+    host.classList.add("is-ready");
+    orbitLeft = calm ? 0 : ORBIT_S;
+    wake();
     return { play, pause, resize };
   }
 })();
