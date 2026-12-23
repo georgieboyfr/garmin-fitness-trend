@@ -6,20 +6,32 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [1.5.0] - 2026-12-23
 
-Le plan du coach suit ce que tu fais vraiment, et le dit. Pas de migration de base.
+Le plan du coach suit ce que tu fais vraiment, et le dit ; contenu des séances revu d'après la littérature. Pas de migration de base.
 
 ### Ajouté
 - Plan reconstruit tout seul après un décrochage : 2 semaines de suite sous la moitié de la charge qui entretient ta fitness (courses, affûtage et récupération mis à part). Une semaine de reprise en endurance (deux après 4 semaines d'arrêt ou plus, si la course en laisse le temps), puis des phases recalculées sur le temps qui reste.
 - Plan à ton rythme réel : si 3 de tes 4 dernières semaines courues comptent moins de sorties que prévu, le plan passe à ton nombre de sorties (2 au moins), sur tes jours habituels. Les autres jours restent proposés en bonus et reviennent dans le plan après 2 semaines au-dessus de ce nombre.
 - Le coach prévient : une ligne « Plan recalculé lundi » chaque semaine (séances faites, volume face au prévu), un encadré quand le plan est reconstruit, avec l'objectif à revoir s'il est trop ambitieux, et une phrase dans la notification du dimanche.
 
+- Sorties longues à allure de course pour semi (un quart du temps) et marathon (un tiers), une semaine sur deux en phase spécifique.
+- Trail d'au moins 5 h : week-ends enchaînés en phase spécifique (footing vallonné allongé la veille de la sortie longue).
+
 ### Modifié
+- Progression des séances : un palier de plus toutes les 2 semaines de charge, et l'allure de course atteint ses plus longs blocs à la dernière séance (un 10 km de 12 semaines s'arrêtait à 6 × 1 km, il finit à 3 × 2 km).
+- Seconde séance de la semaine complémentaire de la première (seuil si la première est vive, VMA ou côtes si elle est au seuil). Du semi à l'ultra, elle n'est ajoutée que si la semaine garde assez de footings.
+- Sortie longue : au plus la moitié de la semaine (60 % en trail), 1,2 fois la durée de course pour un semi (entre 1 h 40 et 2 h 30), et −30 % une semaine avant la course.
+- 30/30 : 12 à 18 répétitions au lieu de 10 à 12. Descente travaillée dès la phase de développement en trail.
+- La séance clé va d'abord sur un jour assez long pour elle.
+- Renforcement : conseils précisés (charges lourdes et sauts).
+- « Le plan en un coup d'œil » montre d'abord le temps prévu, avec et sans plan ; « sans plan » prolonge ta semaine typique, plus la moyenne tirée par quelques grosses semaines ; à moins de 3 semaines de la course, un message remplace la comparaison.
 - Semaine allégée seulement après 2 vraies semaines de charge ; sinon, elle devient une semaine de charge (préparation et maintien de forme).
 - Une semaine de charge pas faite ne fait plus avancer la rotation des séances.
 
 ### Corrigé
 - Une avance de fitness infime (moins d'un demi-point) bridait la semaine suivante, alors que le bilan disait « comme prévu ».
 - Le bilan d'une semaine pouvait être figé avant l'analyse des sorties, avec une charge à 0 : il attend maintenant leur lecture, une semaine au plus.
+- Séances à allure de course calées sur l'objectif même hors de portée : elles ne vont plus au-delà du mieux que l'estimateur donne avec la forme du moment, recalculé chaque lundi, et le plan le dit.
+- Le temps prévu comptait encore une séance manquée depuis lundi, et une fitness déjà redescendue.
 - L'info-bulle du plan annonçait une semaine d'affûtage sous 1 h 30 de course : c'est sous 2 h.
 
 ## [1.4.0] - 2026-12-23

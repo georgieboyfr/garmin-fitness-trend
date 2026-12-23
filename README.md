@@ -85,6 +85,9 @@ Course à pied uniquement (route, trail, tapis) : les autres sports sont ignoré
     (reprise en endurance, puis phases recalculées) et te prévient ; il s'adapte au nombre de
     sorties que tu tiens vraiment ; semaine allégée seulement après de vraies semaines de
     charge.
+  - Séances qui progressent jusqu'à la course : allure de course en blocs de plus en plus
+    longs, sorties longues à allure semi ou marathon, week-ends enchaînés pour les trails de
+    5 h et plus, descente travaillée tôt ; temps prévu avec et sans plan.
   - Séances : cibles d'intensité au choix (allure, FC, % FC max, % VMA, zone, sensation,
     toujours avec l'effort sur 10), allure en VAP en terrain vallonné, charge estimée face à
     la charge faite, toujours 10 min de retour au calme ; séance idéale proposée quand le
