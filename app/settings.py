@@ -48,6 +48,8 @@ DEFAULTS = {
     # notification du bilan du dimanche (ntfy, adresse dans le .env) : heure, et adresse publique
     # de l'application pour le lien de la notification (facultative)
     "notifications": {"review_enabled": True, "review_hour": 19, "public_url": None},
+    # sauvegarde quotidienne, après la synchro du jour (dossier : BACKUP_DIR dans le .env)
+    "backup": {"enabled": True},
 }
 
 CORRECTION_LIMITS = (0.8, 1.2)
@@ -216,7 +218,16 @@ def _validate_notifications(values: dict) -> dict:
     return out
 
 
-VALIDATORS = {"notifications": _validate_notifications,
+def _validate_backup(values: dict) -> dict:
+    for key, value in values.items():
+        if key != "enabled":
+            raise ValueError(f"réglage inconnu : {key}")
+        if not isinstance(value, bool):
+            raise ValueError("enabled doit valoir true ou false")
+    return dict(values)
+
+
+VALIDATORS = {"backup": _validate_backup, "notifications": _validate_notifications,
               "garmin_sync": _validate_garmin_sync, "coach": _validate_coach,
               "elevation": _validate_elevation,
               "races": _validate_races, "estimator": _validate_estimator,

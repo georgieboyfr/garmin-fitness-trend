@@ -54,6 +54,7 @@ async function init() {
     refreshVmaTests();
     refreshCalibration();
     refreshNotifications();
+    refreshBackup();
     refreshStrava();
   }
 }
@@ -707,6 +708,61 @@ $("sync-settings-form").addEventListener("submit", (e) => {
 });
 
 init();
+
+// ---------- sauvegarde ----------
+
+const fmtMo = (n) => `${(n / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
+let backupTimer = null;
+
+function renderBackup(st) {
+  const last = st.last;
+  const pill = $("bk-pill");
+  pill.textContent = st.running ? "En cours…" : !last ? "Pas encore faite" : last.ok ? "OK" : "Échec";
+  pill.className = "pill " + (st.running || !last ? "off" : last.ok ? "ok" : "warn");
+  $("bk-warning").hidden = !st.same_disk;
+  $("bk-warning").textContent = st.same_disk
+    ? `Les copies sont dans ${st.folder}, sur le même disque que tes données : une panne de disque emporterait tout. `
+      + "Règle BACKUP_DIR vers un autre volume (README)."
+    : "";
+  const when = last && new Date(last.at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  $("bk-status").textContent = !last ? `Dossier : ${st.folder}`
+    : last.ok ? `Dernière : ${when}, base ${fmtMo(last.size)}, ${last.files} fichier(s) ajouté(s). Dossier : ${st.folder}`
+    : `Échec le ${when} : ${last.error}`;
+  $("bk-list-title").textContent = `Copies de la base (${st.archives.length})`;
+  $("bk-list").replaceChildren(...st.archives.map((a) => {
+    const li = document.createElement("li");
+    li.textContent = `${new Date(a.date + "T12:00").toLocaleDateString("fr-FR", { dateStyle: "medium" })} · ${fmtMo(a.size)}`;
+    return li;
+  }));
+  $("bk-enabled").checked = st.settings.enabled;
+  $("bk-now").disabled = st.running;
+  clearTimeout(backupTimer);
+  if (st.running) backupTimer = setTimeout(refreshBackup, 2000);
+}
+
+async function refreshBackup() {
+  try { renderBackup(await api("/backup")); } catch (err) { /* session gérée ailleurs */ }
+}
+
+$("bk-now").addEventListener("click", async () => {
+  try {
+    await api("/backup", {});
+    showError("bk-error", null);
+    $("bk-now").disabled = true;
+    setTimeout(refreshBackup, 500);
+  } catch (err) {
+    showError("bk-error", err);
+  }
+});
+
+$("bk-enabled").addEventListener("change", async () => {
+  try {
+    renderBackup(await api("/backup/settings", { enabled: $("bk-enabled").checked }));
+    showError("bk-error", null);
+  } catch (err) {
+    showError("bk-error", err);
+  }
+});
 
 // ---------- notifications (bilan du dimanche) ----------
 

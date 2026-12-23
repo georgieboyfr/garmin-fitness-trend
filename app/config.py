@@ -25,6 +25,8 @@ class Config:
     # notifications ntfy : l'adresse du sujet vaut mot de passe (qui la connaît lit les messages)
     ntfy_url: str = field(default="", repr=False)
     ntfy_token: str = field(default="", repr=False)
+    # dossier des sauvegardes, à monter sur un autre volume (backup.py) ; None : data/backups
+    backup_dir: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -62,6 +64,10 @@ class Config:
     def session_secret_path(self) -> Path:
         return self.data_dir / "session_secret"
 
+    @property
+    def backup_path(self) -> Path:
+        return self.backup_dir or self.data_dir / "backups"
+
     def ensure_dirs(self):
         for d in (self.data_dir, self.fit_dir, self.series_dir, self.strava_dir, self.garmin_tokens_dir):
             d.mkdir(parents=True, exist_ok=True)
@@ -95,6 +101,7 @@ def load_config(env=None) -> Config:
         garmin_password=env.get("GARMIN_PASSWORD") or "",
         ntfy_url=(env.get("NTFY_URL") or "").strip(),
         ntfy_token=(env.get("NTFY_TOKEN") or "").strip(),
+        backup_dir=Path(raw) if (raw := (env.get("BACKUP_DIR") or "").strip()) else None,
     )
     if not cfg.hr_rest < cfg.lthr < cfg.hr_max:
         raise ValueError("Il faut HR_REST < LTHR < HR_MAX")

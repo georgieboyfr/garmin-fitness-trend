@@ -7,7 +7,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, admin, db, processing, web
+from . import __version__, admin, backup, db, processing, web
 from .auth import AdminAuth, LoginThrottle, load_or_create_secret
 from .cache import DataCache
 from .config import Config, load_config
@@ -62,7 +62,9 @@ def create_app(config: Config | None = None, garmin_class=None, sync_options=Non
             after_sync=lambda conn, progress: processing.run_all(cfg, conn, dem, progress),
             **(sync_options or {}),
         )
-        scheduler = DailyScheduler(cfg, app.state.garmin_sync, app.state.garmin_account)
+        app.state.backup = backup.BackupJob(cfg)
+        scheduler = DailyScheduler(cfg, app.state.garmin_sync, app.state.garmin_account,
+                                   backup=app.state.backup)
         if start_scheduler:
             scheduler.start()
         if not app.state.auth.enabled:

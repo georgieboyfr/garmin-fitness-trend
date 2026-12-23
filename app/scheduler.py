@@ -12,6 +12,9 @@ course suivie est enregistrée avec la forme du dimanche soir (tracked.py).
 
 Le dimanche soir, à l'heure réglée dans l'admin, une synchro rapporte les sorties du jour puis le
 bilan de la semaine du coach part par ntfy (coach_notify.py), une fois par semaine.
+
+Chaque jour, la synchro passée, la base et les fichiers d'origine sont sauvegardés (backup.py) ; un
+échec est signalé par ntfy, s'il est configuré.
 """
 import logging
 import threading
@@ -45,11 +48,12 @@ def is_due(now_local: datetime, cfg: dict, last_auto_day: str | None) -> bool:
 
 
 class DailyScheduler:
-    def __init__(self, config, sync, account, interval_s=60):
+    def __init__(self, config, sync, account, interval_s=60, backup=None):
         self.config = config
         self.sync = sync
         self.account = account
         self.interval_s = interval_s
+        self.backup = backup
         self._stop = threading.Event()
         self._thread = None
 
@@ -64,7 +68,8 @@ class DailyScheduler:
 
     def _loop(self):
         while not self._stop.wait(self.interval_s):
-            for job in (self.scan_strava, self.tick, self.weekly, self.sunday_review):
+            for job in (self.scan_strava, self.tick, self.weekly, self.sunday_review,
+                        self.daily_backup):
                 try:
                     job()
                 except Exception:
@@ -126,6 +131,35 @@ class DailyScheduler:
             log.info("Courses suivies : %d course(s) reliée(s) à leur sortie", linked)
         return True
 
+    def _day_ready(self, conn, now) -> bool:
+        """Heure de la synchro passée, et synchro du jour faite (ou aucune à attendre)."""
+        cfg = settings.get(conn, "garmin_sync")
+        return now.hour >= cfg["hour"] and (not cfg["enabled"] or not self.account.is_configured()
+                                            or synced_today(conn, now.date()))
+
+    def daily_backup(self, now=None) -> bool:
+        """Sauvegarde du jour, après la synchro. Retourne True si elle a été lancée."""
+        if self.backup is None or self.sync.running or self.backup.running:
+            return False
+        now = now or datetime.now(ZoneInfo(self.config.timezone))
+        conn = db.connect(self.config.db_path)
+        try:
+            day = now.date().isoformat()
+            if (not settings.get(conn, "backup")["enabled"] or not self._day_ready(conn, now)
+                    or settings.get_state(conn, "backup_last_day") == day):
+                return False
+            settings.set_state(conn, "backup_last_day", day)    # un échec n'est retenté que le lendemain
+        finally:
+            conn.close()
+        result = self.backup.run(now)
+        if not result["ok"] and self.config.ntfy_url:
+            try:
+                coach_notify.send(self.config, "Fitness Trend : sauvegarde échouée", result["error"],
+                                  tags="warning")
+            except coach_notify.NotifyError as e:
+                log.warning("Sauvegarde échouée non signalée : %s", e)
+        return True
+
     def weekly(self, now=None) -> int:
         """Prédictions de la semaine des courses suivies, une fois par semaine, après la synchro du
         jour (sinon les sorties du dimanche manqueraient). Retourne le nombre enregistré."""
@@ -135,10 +169,7 @@ class DailyScheduler:
         try:
             if settings.get_state(conn, "tracked_last_week") == week or self.sync.running:
                 return 0
-            cfg = settings.get(conn, "garmin_sync")
-            synced = (not cfg["enabled"] or not self.account.is_configured()
-                      or synced_today(conn, now.date()))
-            if now.hour < cfg["hour"] or not synced:
+            if not self._day_ready(conn, now):
                 return 0
             done = tracked.record(self.config, conn, now.date())
             # temps prévu le jour J des échéances du coach, avec la fitness projetée par le plan

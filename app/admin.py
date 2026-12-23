@@ -8,6 +8,7 @@ import logging
 import threading
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -27,6 +28,7 @@ from . import (
     vma_tests,
 )
 from .auth import SESSION_COOKIE
+from .backup import BackupRunning
 from .garmin_sync import SyncAlreadyRunning
 from .metrics import ZONE_BOUNDS
 from .sports import RUNNING_TYPES
@@ -413,6 +415,43 @@ def notifications_test(request: Request):
     except coach_notify.NotifyError as e:
         raise HTTPException(400, str(e)) from None
     return {"sent": True}
+
+
+# ---------- sauvegarde ----------
+
+@protected.get("/backup")
+def backup_status(request: Request):
+    return request.app.state.backup.status()
+
+
+@protected.post("/backup")
+def backup_start(request: Request):
+    """Sauvegarde immédiate, en tâche de fond."""
+    job = request.app.state.backup
+    if job.running:
+        raise HTTPException(409, "Une sauvegarde est déjà en cours")
+    now = datetime.now(ZoneInfo(request.app.state.config.timezone))
+
+    def target():
+        try:
+            job.run(now)
+        except BackupRunning:
+            pass
+
+    threading.Thread(target=target, daemon=True, name="backup").start()
+    return {"started": True}
+
+
+@protected.post("/backup/settings")
+def backup_settings(values: dict, request: Request):
+    conn = db.connect(request.app.state.config.db_path)
+    try:
+        settings.update(conn, "backup", values)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    finally:
+        conn.close()
+    return request.app.state.backup.status()
 
 
 # ---------- courses ----------

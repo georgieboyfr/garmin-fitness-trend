@@ -214,6 +214,27 @@
     </section>
 
     <section class="card">
+      <div class="card-head">
+        <h2>Sauvegarde</h2>
+        <span class="pill" id="bk-pill"></span>
+      </div>
+      <p class="muted small">Chaque jour, après la synchro : la base (réglages, coach, courses) en copie datée, et les
+        fichiers d'origine (FIT, GPX, export Strava). Les 7 dernières copies de la base sont gardées, puis une par
+        semaine et une par mois pendant un an. Restauration : voir le README.</p>
+      <p class="error-text" id="bk-warning" hidden></p>
+      <p class="small" id="bk-status"></p>
+      <details>
+        <summary id="bk-list-title">Copies de la base</summary>
+        <ul class="small" id="bk-list"></ul>
+      </details>
+      <p class="error-text" id="bk-error" hidden></p>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="bk-enabled"> Une sauvegarde chaque jour</label>
+        <button class="btn" type="button" id="bk-now">Sauvegarder maintenant</button>
+      </div>
+    </section>
+
+    <section class="card">
       <h2>Notifications</h2>
       <p class="muted small">Le dimanche soir, le bilan de la semaine du coach part sur ton téléphone par
         <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> : une notification par semaine, et c'est tout.
