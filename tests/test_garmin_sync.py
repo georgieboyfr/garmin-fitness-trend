@@ -1,6 +1,6 @@
 import io
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from garminconnect import GarminConnectAuthenticationError, GarminConnectTooManyRequestsError
@@ -14,7 +14,7 @@ from app.garmin_sync import (
     parse_activity,
     summary_text,
 )
-from app.scheduler import DailyScheduler, is_due
+from app.scheduler import DailyScheduler, is_due, synced_today
 
 FIT = b"\x0e\x10\x00\x00\x00\x00\x00\x00.FIT" + b"\x00" * 20
 
@@ -192,6 +192,31 @@ def test_rename_delete_and_restore(setup):
     assert rows(conn)[2]["deleted_in_garmin"] == 0
 
 
+def test_empty_listing_deletes_nothing(setup):
+    config, conn = setup
+    client = FakeClient([garmin_act(1, "2026-03-01 08:00:00"), garmin_act(2, "2026-03-02 08:00:00")])
+    sync, _ = make_sync(config, client)
+    sync.run()
+    client.activities = []
+    assert sync.run() == {"kept": 2}
+    assert not any(r["deleted_in_garmin"] for r in rows(conn).values())
+
+
+def test_unreadable_activity_is_not_a_deletion(setup):
+    config, conn = setup
+    acts = [garmin_act(1, "2026-03-01 08:00:00"), garmin_act(2, "2026-03-02 08:00:00")]
+    client = FakeClient(acts)
+    sync, _ = make_sync(config, client)
+    sync.run()
+    # date UTC manquante : l'identifiant suffit à savoir que la sortie existe encore
+    client.activities = [acts[0], {**acts[1], "startTimeGMT": None}]
+    assert sync.run() == {"ignored": 1}
+    # sans identifiant, impossible de savoir laquelle manque : rien n'est supprimé
+    client.activities = [acts[0], {**acts[1], "activityId": None}]
+    assert sync.run() == {"ignored": 1, "kept": 1}
+    assert not any(r["deleted_in_garmin"] for r in rows(conn).values())
+
+
 def test_download_error_does_not_stop_sync_and_is_retried_on_full_import(setup):
     config, conn = setup
     client = FakeClient([garmin_act(1, "2026-01-05 08:00:00"), garmin_act(2, "2026-01-06 08:00:00")])
@@ -318,6 +343,45 @@ def test_scheduler_does_not_retry_failed_run_same_day(setup):
     sched = DailyScheduler(config, sync, sync.account)
     assert sched.tick(datetime(2026, 3, 10, 5, 0))
     assert not sched.tick(datetime(2026, 3, 10, 5, 1))
+
+
+def test_scheduler_retries_a_temporary_failure_then_gives_up(setup):
+    config, conn = setup
+    sync, _ = make_sync(config, ConnectionError("réseau"))
+    sched = DailyScheduler(config, sync, sync.account)
+    start = datetime(2026, 3, 10, 5, 0)
+    assert sched.tick(start)
+    assert not synced_today(conn, start.date())           # un nouvel essai est attendu
+    assert not sched.tick(start + timedelta(minutes=29))
+    runs = [start + timedelta(minutes=m) for m in (30, 90, 210, 450)]
+    assert all(sched.tick(t) for t in runs)
+    assert synced_today(conn, start.date())               # abandon jusqu'au lendemain
+    assert not sched.tick(datetime(2026, 3, 10, 23, 0))
+    assert conn.execute("SELECT COUNT(*) FROM sync_runs").fetchone()[0] == 5
+    assert sched.tick(datetime(2026, 3, 11, 4, 0))
+
+
+def test_scheduler_stops_retrying_after_success(setup):
+    config, conn = setup
+    sync, _ = make_sync(config, ConnectionError("réseau"))
+    sched = DailyScheduler(config, sync, sync.account)
+    sched.tick(datetime(2026, 3, 10, 5, 0))
+    sync.account._client = FakeClient([garmin_act(1, "2026-03-05 08:00:00")])
+    assert sched.tick(datetime(2026, 3, 10, 5, 31))
+    assert synced_today(conn, date(2026, 3, 10)) and rows(conn)
+    assert not sched.tick(datetime(2026, 3, 10, 9, 0))
+
+
+def test_scheduler_does_not_retry_a_local_failure(setup):
+    config, conn = setup
+    sync, _ = make_sync(config, FakeClient([]))
+
+    def broken(c, progress):
+        raise RuntimeError("calcul")
+    sync.after_sync = broken
+    sched = DailyScheduler(config, sync, sync.account)
+    assert sched.tick(datetime(2026, 3, 10, 5, 0))
+    assert not sched.tick(datetime(2026, 3, 10, 6, 0))
 
 
 # ---------- réglages ----------

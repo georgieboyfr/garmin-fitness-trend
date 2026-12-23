@@ -4,6 +4,8 @@ Synchro Garmin quotidienne et dossier Strava surveillé, dans le conteneur.
 Toutes les minutes, le planificateur regarde si la synchro du jour est due : synchro
 activée, heure réglée atteinte, pas encore lancée aujourd'hui, compte Garmin
 connecté. Un conteneur redémarré après l'heure prévue rattrape donc la synchro du jour.
+Une synchro en échec pour une cause passagère (réseau, Garmin indisponible) est retentée quelques
+fois dans la journée, de plus en plus espacées ; jamais après un refus de connexion.
 
 Chaque semaine, une fois la synchro du jour faite (ou s'il n'y en a pas), la prédiction de chaque
 course suivie est enregistrée avec la forme du dimanche soir (tracked.py).
@@ -13,12 +15,28 @@ bilan de la semaine du coach part par ntfy (coach_notify.py), une fois par semai
 """
 import logging
 import threading
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import coach_live, coach_notify, coach_plan, db, settings, strava, tracked
 
 log = logging.getLogger("scheduler")
+
+
+RETRY_DELAYS_MIN = (30, 60, 120, 240)    # nouveaux essais après un échec passager
+
+
+def pending_retry(conn, today: date) -> dict | None:
+    """Nouvel essai prévu aujourd'hui après une synchro automatique en échec : {day, failures, next}."""
+    retry = settings.get_state(conn, "garmin_auto_retry")
+    return retry if retry and retry["day"] == today.isoformat() else None
+
+
+def synced_today(conn, today: date) -> bool:
+    """La synchro automatique du jour est passée, et aucun nouvel essai n'est attendu : les sorties
+    de la veille sont là (ou n'arriveront pas aujourd'hui)."""
+    return (settings.get_state(conn, "garmin_last_auto_day") == today.isoformat()
+            and pending_retry(conn, today) is None)
 
 
 def is_due(now_local: datetime, cfg: dict, last_auto_day: str | None) -> bool:
@@ -75,20 +93,32 @@ class DailyScheduler:
         conn = db.connect(self.config.db_path)
         try:
             cfg = settings.get(conn, "garmin_sync")
-            if (not is_due(now, cfg, settings.get_state(conn, "garmin_last_auto_day"))
-                    or not self.account.is_configured() or self.sync.running):
+            retry = pending_retry(conn, now.date())
+            due = (is_due(now, cfg, settings.get_state(conn, "garmin_last_auto_day"))
+                   or (cfg["enabled"] and retry and datetime.fromisoformat(retry["next"]) <= now))
+            if not due or not self.account.is_configured() or self.sync.running:
                 return False
             # noté avant de lancer : une synchro en échec n'est pas relancée en boucle
             settings.set_state(conn, "garmin_last_auto_day", now.date().isoformat())
+            settings.set_state(conn, "garmin_auto_retry", None)
         finally:
             conn.close()
-        log.info("Synchro Garmin quotidienne")
+        log.info("Synchro Garmin quotidienne%s", " (nouvel essai)" if retry else "")
+        failed = False
         try:
             self.sync.run(kind="garmin-auto")
         except Exception:
-            pass  # déjà journalisée et enregistrée dans sync_runs
+            failed = True  # déjà journalisée et enregistrée dans sync_runs
         conn = db.connect(self.config.db_path)
         try:
+            failures = (retry["failures"] if retry else 0) + 1
+            if failed and self.sync.retry_useful and failures <= len(RETRY_DELAYS_MIN):
+                at = now + timedelta(minutes=RETRY_DELAYS_MIN[failures - 1])
+                if at.date() == now.date():
+                    settings.set_state(conn, "garmin_auto_retry",
+                                       {"day": now.date().isoformat(), "failures": failures,
+                                        "next": at.isoformat()})
+                    log.info("Synchro Garmin en échec : nouvel essai à %s", at.strftime("%H:%M"))
             linked = tracked.link_races(self.config, conn, now.date())     # courses suivies courues
         finally:
             conn.close()
@@ -107,7 +137,7 @@ class DailyScheduler:
                 return 0
             cfg = settings.get(conn, "garmin_sync")
             synced = (not cfg["enabled"] or not self.account.is_configured()
-                      or settings.get_state(conn, "garmin_last_auto_day") == now.date().isoformat())
+                      or synced_today(conn, now.date()))
             if now.hour < cfg["hour"] or not synced:
                 return 0
             done = tracked.record(self.config, conn, now.date())

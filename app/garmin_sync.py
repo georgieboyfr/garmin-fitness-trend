@@ -6,6 +6,8 @@ Deux temps, chacun idempotent et relançable sans risque :
 1. Liste des activités (get_activities_by_date), mois par mois. Les métadonnées sont
    insérées ou mises à jour (renommages), et les activités connues qui ont disparu de
    la liste sont marquées supprimées dans Garmin (réversible si elles réapparaissent).
+   Une liste vide, ou une activité sans identifiant lisible, ne prouve aucune suppression :
+   les sorties connues de la période sont gardées.
    - premier import, ou réimport demandé dans l'admin : depuis history_start ;
    - ensuite : depuis la dernière activité connue moins 30 jours, pour capter les
      renommages et suppressions récents, et rattraper une éventuelle coupure.
@@ -67,6 +69,14 @@ def parse_activity(act: dict) -> dict | None:
         "max_hr": act.get("maxHR"),
         "garmin_elevation_gain_m": act.get("elevationGain"),
     }
+
+
+def activity_id(act) -> int | None:
+    """Identifiant d'une activité de la liste Garmin, même si le reste est inexploitable."""
+    try:
+        return int(act["activityId"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def month_ranges(start: date, end: date) -> list[tuple[date, date]]:
@@ -131,6 +141,7 @@ def summary_text(counts) -> str:
     parts = [
         ("new", "nouvelle(s) activité(s)"), ("renamed", "renommée(s)"),
         ("deleted", "supprimée(s) dans Garmin"), ("restored", "réapparue(s)"),
+        ("kept", "gardée(s) malgré une liste Garmin vide ou illisible"),
         ("downloaded", "FIT téléchargé(s)"), ("reused", "FIT repris du disque"),
         ("fit_errors", "FIT en erreur"), ("parsed", "FIT lu(s)"), ("parse_errors", "FIT illisible(s)"),
         ("elevation", "D+ calculé(s)"), ("elevation_postponed", "D+ reporté(s) (MNT indisponible)"),
@@ -155,6 +166,9 @@ class GarminSync:
         self.download_delay = download_delay
         self._lock = threading.Lock()
         self.progress = {}
+        # dernière synchro en échec pour une cause passagère (réseau, service indisponible) : un
+        # nouvel essai a un sens ; pas après un refus de connexion ou trop de requêtes
+        self.retry_useful = False
 
     @property
     def running(self) -> bool:
@@ -167,6 +181,7 @@ class GarminSync:
         réglage), sans appel à Garmin, sous le même verrou que la synchro."""
         if not self._lock.acquire(blocking=False):
             raise SyncAlreadyRunning("Une synchronisation Garmin est déjà en cours.")
+        self.retry_useful = False
         try:
             conn = db.connect(self.config.db_path)
             try:
@@ -235,6 +250,7 @@ class GarminSync:
             log.exception("Synchro Garmin échouée")
             self.account.record_error(e)
             self.account.invalidate()
+            self.retry_useful = not _is_fatal(e)
             self._fail_run(conn, run_id, counts, e)
             raise
         self.account.record_sync(counts["downloaded"])
@@ -253,13 +269,18 @@ class GarminSync:
     def _store_listing(self, conn, a: date, b: date, acts, counts):
         now = _now_iso()
         seen = set()
+        complete = bool(acts)      # liste vide : panne ou vraie suppression, impossible à dire
         with conn:
             for act in acts:
+                act_id = activity_id(act)
+                if act_id is None:
+                    complete = False
+                else:
+                    seen.add(act_id)
                 row = parse_activity(act)
                 if row is None:
                     counts["ignored"] += 1
                     continue
-                seen.add(row["id"])
                 old = conn.execute("SELECT garmin_name, deleted_in_garmin FROM activities WHERE id=?",
                                    (row["id"],)).fetchone()
                 if old is None:
@@ -293,11 +314,16 @@ class GarminSync:
                 " AND substr(start_time_local, 1, 10) BETWEEN ? AND ?",
                 (a.isoformat(), b.isoformat()),
             ).fetchall()
-            for (act_id,) in known:
-                if act_id not in seen:
-                    conn.execute("UPDATE activities SET deleted_in_garmin=1, updated_at=? WHERE id=?",
-                                 (now, act_id))
-                    counts["deleted"] += 1
+            missing = [act_id for (act_id,) in known if act_id not in seen]
+            if missing and not complete:
+                log.warning("Liste Garmin de %s vide ou illisible : %d sortie(s) connue(s) gardée(s)",
+                            a.strftime("%m/%Y"), len(missing))
+                counts["kept"] += len(missing)
+                return
+            for act_id in missing:
+                conn.execute("UPDATE activities SET deleted_in_garmin=1, updated_at=? WHERE id=?",
+                             (now, act_id))
+                counts["deleted"] += 1
 
     def _fetch_fits(self, conn, client, counts, retry_errors=False):
         from garminconnect import Garmin
