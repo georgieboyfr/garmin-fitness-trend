@@ -4,6 +4,19 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.3.0] - 2026-12-23
+
+Survol 3D refait : caméra, chargement des tuiles, trace. Pas de migration de base.
+
+### Modifié
+- Survol 3D, mise en scène refaite. La caméra suit un plan de vol calculé d'avance selon le relief : pour chaque seconde, le cap et l'inclinaison qui gardent le coureur et la suite du parcours visibles, le versant vu depuis l'aval, en tournant le moins possible ; elle prend de la hauteur quand le survol accélère. Départ et arrivée progressifs, vue d'ensemble cadrée au-dessus du panneau sous l'angle qui cache le moins de trace, puis rotation lente.
+- Survol 3D, chargement : tuiles téléchargées avant l'ouverture puis 14 s d'avance sur le parcours, fond en basse résolution sous les photos nettes, survol ralenti si une tuile manque encore. La résolution baisse d'elle-même sur un appareil trop lent ; sans carte graphique, rendu allégé pour ne pas saturer la machine.
+- Survol 3D, trace : dessinée en WebGL avec le coureur, dans la même image (halo, partie cachée par le relief estompée, points kilométriques) ; la suite du parcours et l'arrivée ne se dévoilent qu'au passage du coureur. En lecture, les réglages s'effacent après 3 s sans geste.
+- MapLibre GL 4.7.1 remplacée par la 6.23.1 (WebGL 2 nécessaire).
+
+### Corrigé
+- Survol 3D : la ligne pouvait dépasser le rond du coureur ou s'arrêter avant lui.
+
 ## [1.2.0] - 2026-11-20
 
 Première extension de la phase 5. Pas de migration de base.
