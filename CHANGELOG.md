@@ -4,6 +4,24 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.5.0] - 2026-12-23
+
+Le plan du coach suit ce que tu fais vraiment, et le dit. Pas de migration de base.
+
+### Ajouté
+- Plan reconstruit tout seul après un décrochage : 2 semaines de suite sous la moitié de la charge qui entretient ta fitness (courses, affûtage et récupération mis à part). Une semaine de reprise en endurance (deux après 4 semaines d'arrêt ou plus, si la course en laisse le temps), puis des phases recalculées sur le temps qui reste.
+- Plan à ton rythme réel : si 3 de tes 4 dernières semaines courues comptent moins de sorties que prévu, le plan passe à ton nombre de sorties (2 au moins), sur tes jours habituels. Les autres jours restent proposés en bonus et reviennent dans le plan après 2 semaines au-dessus de ce nombre.
+- Le coach prévient : une ligne « Plan recalculé lundi » chaque semaine (séances faites, volume face au prévu), un encadré quand le plan est reconstruit, avec l'objectif à revoir s'il est trop ambitieux, et une phrase dans la notification du dimanche.
+
+### Modifié
+- Semaine allégée seulement après 2 vraies semaines de charge ; sinon, elle devient une semaine de charge (préparation et maintien de forme).
+- Une semaine de charge pas faite ne fait plus avancer la rotation des séances.
+
+### Corrigé
+- Une avance de fitness infime (moins d'un demi-point) bridait la semaine suivante, alors que le bilan disait « comme prévu ».
+- Le bilan d'une semaine pouvait être figé avant l'analyse des sorties, avec une charge à 0 : il attend maintenant leur lecture, une semaine au plus.
+- L'info-bulle du plan annonçait une semaine d'affûtage sous 1 h 30 de course : c'est sous 2 h.
+
 ## [1.4.0] - 2026-12-23
 
 Sauvegarde automatique, et suites de la revue du code : fiabilité de la synchro, rapidité, entretien. Pas de migration de base.
