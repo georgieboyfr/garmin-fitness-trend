@@ -4,7 +4,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
-Mieux utiliser ce que l'application sait déjà. Migration de base : version 23. Les métriques de toutes les sorties sont recalculées à la première synchro (sans rien redemander à Garmin).
+## [1.7.0] - 2026-12-25
+
+Mieux utiliser ce que l'application sait déjà. Migration de base : version 23 (une version plus ancienne ne peut plus lire la base, sauf à restaurer une sauvegarde). Les métriques de toutes les sorties sont recalculées à la première synchro (sans rien redemander à Garmin).
 
 ### Ajouté
 - Fiche d'une course : « Envoyer ce plan sur la montre ». Le parcours en étapes (montées, descentes, ravitos ; km ou blocs de 5 km sur route), chaque note avec le passage visé et l'allure, pour le temps choisi, sans alerte. Aux ravitos, le bouton Lap recale la montre.
