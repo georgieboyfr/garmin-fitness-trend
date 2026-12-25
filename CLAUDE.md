@@ -131,6 +131,7 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
     - Routes des pages : fonctions ordinaires (`def`), jamais `async def` avec un calcul (corps lu par `RawBody`, testé).
   - [x] v1.5.0 (23 décembre 2026) : le plan du coach suit ce qui est fait (remarque de Greg : plan figé ; reconstruction automatique avec avertissement, son choix), comparaison avec et sans plan refaite, contenu des séances audité face à la littérature ; publiée avec l'accord de Greg ; reste, par Greg, la mise à jour du Synology et la validation des seuils (section 10 du brief)
     - `app/coach_follow.py` : semaines réellement courues, décrochage, allégée méritée, rythme réel, messages. Rien n'est stocké : tout se relit dans les sorties et les bilans figés.
+  - [x] v1.5.1 (25 décembre 2026) : correction du survol 3D (signalé par Greg : pincer pour dézoomer pendant la lecture plantait l'onglet ; plan de vol invalide en vue libre) ; reste, par Greg, la mise à jour du Synology et la vérification sur le téléphone
 
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 
