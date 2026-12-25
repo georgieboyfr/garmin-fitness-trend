@@ -207,7 +207,7 @@ Seul l'export le plus récent compte ; un fichier déjà traité n'est pas relu.
 | 2. Statistiques | Pages Volume, Sorties, Performance, Forme, Courses ; fiche de sortie ; détection des courses | Terminée (v0.2) |
 | 3. Estimateur | Temps de course estimé depuis un GPX ou une distance et la forme actuelle (route : Riegel, références ajustées par la FC ; trail : modèle allure-pente personnel par tronçon, fatigue, arrêts), validé sur les courses passées, courses suivies semaine après semaine | Terminée (v0.3, compléments en v0.4 : confiance, limites à 95 %, repères de la page Forme) |
 | 4. Coach | Plan d'entraînement adaptatif autour des courses prévues (ou maintien de forme), séances détectées, bilan du dimanche, réajustement | Terminée (v1.0) |
-| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.7), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
+| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
 
 Le détail et les décisions prises sont dans le cahier des charges,
 [`Stats running — idées pertinentes.md`](Stats%20running%20—%20idées%20pertinentes.md) ;

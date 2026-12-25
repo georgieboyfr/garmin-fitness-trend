@@ -4,13 +4,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.6.0] - 2026-12-25
+
+Séances du coach sur la montre et météo des sorties. Migration de base : version 22 (séances envoyées, météo des sorties) ; une version plus ancienne ne peut plus lire la base, sauf à restaurer une sauvegarde.
+
 ### Ajouté
 - Météo de chaque sortie en extérieur (température, humidité, vent) sur sa fiche, d'après Open-Meteo. L'historique se complète en arrière-plan, par petits lots. Le service ne reçoit que la position de départ arrondie à environ 10 km, l'altitude moyenne arrondie et le jour ; `WEATHER=0` dans le `.env` pour ne rien envoyer.
 - Page Forme : effet de la chaleur sur ta FC, mesuré sur tes propres sorties, avec son intervalle. S'il est net, la fiche d'une sortie dit combien de battements il explique. Forme du jour, Efficiency Factor et estimateur ne sont pas modifiés.
 - Coach, « Cette semaine » : bouton « Envoyer sur la montre » sur chaque séance à venir. Elle arrive dans le calendrier Garmin Connect avec ses étapes (échauffement, répétitions en temps ou en distance, récupérations, retour au calme), sans alerte d'allure ni de FC ; la cible est écrite dans la note de l'étape.
 - Séance changée depuis l'envoi : « Mettre à jour sur la montre » remplace l'ancienne, sans doublon. « Retirer » l'enlève de Garmin. Tes autres entraînements Garmin ne sont jamais touchés.
-
-Migration de base : version 22 (séances envoyées, météo des sorties).
 
 ## [1.5.1] - 2026-12-25
 
