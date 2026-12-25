@@ -44,6 +44,7 @@ from . import (
     trail,
     vma_tests,
     watch,
+    weather,
 )
 from .auth import SESSION_COOKIE
 from .track_parser import parse_route
@@ -180,6 +181,12 @@ def performance(request: Request, terrain: str = "road", year: str = ""):
                   data=stats.performance(efforts, terrain, year_value), years=years)
 
 
+def _heat(request: Request, conn, today) -> dict:
+    """Effet de la chaleur sur la FC (weather.analysis), gardé tant que la base ne change pas."""
+    cache = request.app.state.cache
+    return cache.get(cache.version(), ("heat", today), lambda: weather.analysis(conn, today))
+
+
 @router.get("/forme")
 def forme(request: Request):
     if (redirect := _login_redirect(request)):
@@ -196,12 +203,13 @@ def forme(request: Request):
         lthr_est = metrics_job.lthr_estimate(conn, today)
         training = settings.get(conn, "training")
         latest_vma = vma_tests.latest(vma_tests.all_vmas(acts, efforts, conn, training), today)
+        heat = _heat(request, conn, today)
     finally:
         conn.close()
     return render(request, "forme.html", "/forme", data=stats.forme(acts, today, lthr),
                   physio=physio.physiology(efforts, today, lthr_est, params["hr_max"], trend,
                                            latest_vma["kmh"] if latest_vma else None),
-                  lthr_used=lthr, zone_labels=metrics.zone_labels(lthr, params["hr_max"]))
+                  lthr_used=lthr, zone_labels=metrics.zone_labels(lthr, params["hr_max"]), heat=heat)
 
 
 @router.get("/sorties/{activity_id}")
@@ -219,6 +227,10 @@ def sortie(request: Request, activity_id: int):
         conn = db.connect(cfg.db_path)
         try:
             data["race_status"] = queries.race_decisions(conn).get(activity_id)
+            data["weather"] = weather.of_activity(conn, activity_id)
+            if data["weather"] and data["form_of_day"]["result"]:
+                data["weather"]["explained"] = weather.explained(_heat(request, conn, _today(request)),
+                                                                 activity_id)
         finally:
             conn.close()
     if data is None:

@@ -15,6 +15,8 @@ bilan de la semaine du coach part par ntfy (coach_notify.py), une fois par semai
 
 Chaque jour, la synchro passée, la base et les fichiers d'origine sont sauvegardés (backup.py) ; un
 échec est signalé par ntfy, s'il est configuré.
+
+La météo des sorties qui n'en ont pas encore est complétée par petits lots (weather.py).
 """
 import logging
 import threading
@@ -48,12 +50,13 @@ def is_due(now_local: datetime, cfg: dict, last_auto_day: str | None) -> bool:
 
 
 class DailyScheduler:
-    def __init__(self, config, sync, account, interval_s=60, backup=None):
+    def __init__(self, config, sync, account, interval_s=60, backup=None, weather=None):
         self.config = config
         self.sync = sync
         self.account = account
         self.interval_s = interval_s
         self.backup = backup
+        self.weather = weather
         self._stop = threading.Event()
         self._thread = None
 
@@ -69,7 +72,7 @@ class DailyScheduler:
     def _loop(self):
         while not self._stop.wait(self.interval_s):
             for job in (self.scan_strava, self.tick, self.weekly, self.sunday_review,
-                        self.daily_backup):
+                        self.daily_backup, self.fill_weather):
                 try:
                     job()
                 except Exception:
@@ -159,6 +162,16 @@ class DailyScheduler:
             except coach_notify.NotifyError as e:
                 log.warning("Sauvegarde échouée non signalée : %s", e)
         return True
+
+    def fill_weather(self) -> int:
+        """Un lot de sorties sans météo ; jamais pendant une synchro. Retourne le nombre complété."""
+        if self.weather is None or self.sync.running:
+            return 0
+        conn = db.connect(self.config.db_path)
+        try:
+            return self.weather.run(conn)
+        finally:
+            conn.close()
 
     def weekly(self, now=None) -> int:
         """Prédictions de la semaine des courses suivies, une fois par semaine, après la synchro du

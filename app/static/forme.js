@@ -135,4 +135,24 @@
         label: { formatter: "5 %", color: t.muted, position: "insideEndTop" } } }],
   }));
   openOnClick(decChart, D.decoupling);
+
+  // ---------- chaleur : écart de FC selon la température ----------
+  if (document.getElementById("chart-heat")) {
+    const signed = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${GFT.num(Math.abs(v), 1)}`;
+    const heatChart = GFT.chart("chart-heat", (t) => ({
+      grid: { left: 8, right: 16, top: 28, bottom: 24, containLabel: true },
+      tooltip: { ...t.tooltip, formatter: (p) => { const d = D.heat[p.dataIndex];
+        const name = document.createElement("i"); name.textContent = d.name || "Sortie";
+        return `${dateFmt(d.date)}<br><b>${GFT.num(d.temp, 0)} °C</b> · FC ${signed(d.hr_diff)} bpm<br>${name.innerHTML}`; } },
+      xAxis: { type: "value", scale: true, name: "°C", nameLocation: "middle", nameGap: 24,
+        nameTextStyle: { color: t.muted }, ...t.axis },
+      yAxis: { type: "value", name: "bpm", nameTextStyle: { color: t.muted }, ...t.axis,
+        axisLabel: { ...t.axis.axisLabel, formatter: (v) => (v > 0 ? `+${v}` : String(v).replace("-", "−")) } },
+      series: [{ type: "scatter", symbolSize: 7, data: D.heat.map((d) => [d.temp, d.hr_diff]),
+        itemStyle: { color: t.accent, opacity: 0.6 },
+        markLine: { silent: true, symbol: "none", data: [{ yAxis: 0 }], label: { show: false },
+          lineStyle: { color: t.muted, type: "dashed" } } }],
+    }));
+    openOnClick(heatChart, D.heat);
+  }
 })();

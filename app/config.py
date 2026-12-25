@@ -27,6 +27,8 @@ class Config:
     ntfy_token: str = field(default="", repr=False)
     # dossier des sauvegardes, à monter sur un autre volume (backup.py) ; None : data/backups
     backup_dir: Path | None = None
+    # météo des sorties (weather.py) : position arrondie et jour envoyés à Open-Meteo
+    weather: bool = True
 
     @property
     def db_path(self) -> Path:
@@ -102,6 +104,7 @@ def load_config(env=None) -> Config:
         ntfy_url=(env.get("NTFY_URL") or "").strip(),
         ntfy_token=(env.get("NTFY_TOKEN") or "").strip(),
         backup_dir=Path(raw) if (raw := (env.get("BACKUP_DIR") or "").strip()) else None,
+        weather=(env.get("WEATHER") or "1").strip().lower() not in ("0", "non", "no", "off", "false"),
     )
     if not cfg.hr_rest < cfg.lthr < cfg.hr_max:
         raise ValueError("Il faut HR_REST < LTHR < HR_MAX")

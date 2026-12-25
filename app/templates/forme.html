@@ -165,7 +165,25 @@
   <div class="chart" id="chart-decoupling" role="img" aria-label="Découplage cardiaque des sorties de plus d'une heure"></div>
 </section>
 
-<script type="application/json" id="page-data">{{ {"series": data.series, "peaks": data.peaks, "ef_points": data.ef_points, "ef_monthly": data.ef_monthly, "ef_trend": data.ef_trend, "decoupling": data.decoupling, "zones": data.zones, "zone_labels": zone_labels} | tojson }}</script>
+<section class="card" id="chaleur">
+  {% set e = heat.effect %}
+  <div class="card-head">
+    <h2>Effet de la chaleur sur ta FC {{ tip("Chaque point est une sortie en extérieur des 3 dernières années : sa température, et l'écart entre sa FC et celle attendue à sa vitesse d'après les 90 jours précédents. L'effet est mesuré en comparant la chaleur de la sortie (degrés au-dessus de " ~ heat.base | int ~ " °C) à celle de ces 90 jours : tes progrès et l'acclimatation déjà acquise comptent donc peu. La fatigue, l'humidité ou le soleil jouent aussi : c'est une tendance, pas une règle. Aucun autre calcul n'est corrigé.") }}</h2>
+    <span class="muted small">{{ e.n }} sorties comparables</span>
+  </div>
+  {% macro bpm(v) %}{{ ('%.1f' % v) | replace('.', ',') | replace('-', '−') }}{% endmacro %}
+  {% if e.status == "measured" %}
+  <p><b>+{{ bpm(e.per_10c) }} bpm</b> à la même vitesse pour 10 °C de chaleur en plus <span class="muted small">(entre {{ bpm(e.low) }} et {{ bpm(e.high) }}, intervalle à 95 %)</span></p>
+  {% elif e.status == "none" %}
+  <p>Pas d'effet net dans tes sorties <span class="muted small">(entre {{ bpm(e.low) }} et {{ bpm(e.high) }} bpm pour 10 °C de plus, intervalle à 95 %)</span></p>
+  {% else %}
+  <p class="muted small">Pas encore assez de sorties pour mesurer l'effet : il en faut au moins 30 comparables, dont 10 à 20 °C ou plus (tu en as {{ e.n }}, dont {{ e.warm }}). La météo de tes anciennes sorties se complète petit à petit, en arrière-plan.</p>
+  {% endif %}
+  {% if heat.points %}<div class="chart" id="chart-heat" role="img" aria-label="Écart de FC selon la température des sorties"></div>{% endif %}
+  <p class="small muted">Météo : <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0), moyennée sur chaque sortie.</p>
+</section>
+
+<script type="application/json" id="page-data">{{ {"heat": heat.points, "series": data.series, "peaks": data.peaks, "ef_points": data.ef_points, "ef_monthly": data.ef_monthly, "ef_trend": data.ef_trend, "decoupling": data.decoupling, "zones": data.zones, "zone_labels": zone_labels} | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}

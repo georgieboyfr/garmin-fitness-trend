@@ -659,6 +659,7 @@ details.tracked-add > summary { cursor: pointer; font-weight: 600; margin: 12px 
 .coach-days > li.is-today { background: var(--accent-soft); border-radius: 8px; padding: 6px 8px; margin: 0 -8px; }
 .coach-day-session + .coach-day-session { margin-top: 6px; }
 .coach-day-session.status-past > b { text-decoration: line-through; color: var(--muted); font-weight: 400; }
+.weather { margin: 4px 0; }
 .coach-watch { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
 .coach-done { margin-top: 2px; }
 .coach-key { margin: 0 0 8px; }
