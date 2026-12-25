@@ -137,6 +137,8 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
     - `app/watch.py` : conversion d'une séance en entraînement Garmin (texte des étapes contrôlé par leur durée), envoi, mise à jour, retrait ; table `watch_workouts` (migration 21).
   - [ ] Météo des sorties (v1.6.0, idée 6, choix de Greg du 25 décembre 2026, section 10 du brief : Open-Meteo, position arrondie, afficher puis mesurer l'effet de la chaleur, calculs inchangés) ; codé et testé avec des réponses simulées (service injoignable depuis la session) ; reste la vérification par Greg des températures sur ses sorties
     - `app/weather.py` : demande arrondie, moyenne sur la sortie, lots du planificateur (`WeatherJob`), effet de la chaleur (`heat_points`, `heat_effect`) ; table `activity_weather` (migration 22).
+  - [ ] v1.7.0 : huit améliorations proposées le 25 décembre 2026 et acceptées en bloc par Greg (détail en section 10 du brief) ; codées et testées ; reste la publication et les essais réels (montre, prévisions)
+    - `app/race_plan.py` (étapes d'une course, ravitaillement), `app/forecast.py` (prévisions, créneaux), `app/explain.py` (phrase d'une sortie), `app/endurance.py`, `app/stride.py`, `app/coach_reliability.py` ; classe CSS `detail-only` pour les blocs du mode détaillé.
 
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 

@@ -137,3 +137,17 @@ def test_efficiency_factor_and_decoupling():
     assert metrics.decoupling(t, d, drift) == pytest.approx((1 - 150 / 165) * 100, abs=0.2)
     assert metrics.decoupling(t[:1800], d[:1800], hr[:1800]) is None    # moins d'une heure
     assert metrics.efficiency_factor(t, d, np.full(t.size, np.nan)) is None
+
+
+def test_metrics_job_stores_half_hours_and_stride(conn, config):
+    """Du fichier FIT à la base : sortie de 3 h 20, 85 cycles par minute (170 pas)."""
+    pts = [{"t": i * 5, "distance_m": i * 15.0, "lat": 45.0 + i * 1e-4, "lon": 5.7, "altitude_m": 200.0,
+            "heart_rate": 145, "cadence": 85} for i in range(2400)]
+    add(conn, config, 1, pts)
+    processing.parse_pending(config, conn, workers=1)
+    elevation_job.compute_pending(config, conn, NoDem())
+    metrics_job.compute_pending(config, conn)
+    from app import queries
+    (long_run,), (steps,) = queries.long_runs_and_stride(conn)
+    assert len(long_run["bins"]) == 7 and long_run["bins"][1] == [5400, 145.0, 1800]
+    assert {r[0] for r in steps["rows"]} == {"flat"} and steps["rows"][0][4] == 170

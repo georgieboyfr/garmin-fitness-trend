@@ -659,6 +659,8 @@ details.tracked-add > summary { cursor: pointer; font-weight: 600; margin: 12px 
 .coach-days > li.is-today { background: var(--accent-soft); border-radius: 8px; padding: 6px 8px; margin: 0 -8px; }
 .coach-day-session + .coach-day-session { margin-top: 6px; }
 .coach-day-session.status-past > b { text-decoration: line-through; color: var(--muted); font-weight: 400; }
+.detail-switch { text-align: center; margin: 24px 0 0; }
+.detail-switch[hidden], html:not([data-detail]) .detail-only { display: none !important; }
 .weather { margin: 4px 0; }
 .explain { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border-left: 4px solid var(--border); }
 .explain.tone-good { border-left-color: var(--up); }

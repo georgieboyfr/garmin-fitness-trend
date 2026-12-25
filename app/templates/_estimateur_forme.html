@@ -32,7 +32,7 @@
 <div class="grid-2">
   {% for terrain, label in (("road", "Route"), ("trail", "Trail")) %}
   {% set c = p[terrain] %}
-  <section class="card">
+  <section class="card detail-only">
     <div class="card-head"><h2>Courbe allure-durée · {{ label }} {{ tip("Meilleure distance tenue sur chaque durée et meilleur temps sur chaque distance pendant la période, n'importe où dans une sortie.") }}</h2></div>
     {% if c.durations or c.distances %}
     <div class="table-wrap">
@@ -56,7 +56,7 @@
 </div>
 
 <div class="grid-2">
-  <section class="card">
+  <section class="card detail-only">
     <div class="card-head"><h2>Montées {{ tip("Meilleure VAM (mètres de D+ par heure) sur chaque palier de D+ pendant la période, à l'intérieur d'une même montée.") }}</h2></div>
     {% if p.climbs %}
     <div class="table-wrap">
@@ -72,7 +72,7 @@
     </div>
     {% else %}<p class="muted">Aucune montée mesurée sur la période.</p>{% endif %}
   </section>
-  <section class="card">
+  <section class="card detail-only">
     <div class="card-head"><h2>Allure en descente {{ tip("Allure moyenne en mouvement selon la pente, sur toutes les sorties de la période (pente lissée sur 50 m). Ce n'est pas un effort maximal : c'est ton allure habituelle dans ces pentes. Vitesse verticale = mètres descendus par heure.") }}</h2></div>
     <div class="table-wrap">
       <table class="data">

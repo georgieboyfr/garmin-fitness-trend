@@ -23,7 +23,7 @@ import threading
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import coach_live, coach_notify, coach_plan, db, settings, strava, tracked
+from . import coach_live, coach_notify, coach_plan, coach_reliability, db, settings, strava, tracked
 
 log = logging.getLogger("scheduler")
 
@@ -189,7 +189,9 @@ class DailyScheduler:
                 return 0
             done = tracked.record(self.config, conn, now.date())
             # temps prévu le jour J des échéances du coach, avec la fitness projetée par le plan
-            done += coach_live.Coach(self.config, conn, now.date(), None, True).record_predictions(conn)
+            co = coach_live.Coach(self.config, conn, now.date(), None, True)
+            done += co.record_predictions(conn)
+            coach_reliability.record(conn, co.week_plan, coach_plan.monday(now.date()))
             settings.set_state(conn, "tracked_last_week", week)
         finally:
             conn.close()

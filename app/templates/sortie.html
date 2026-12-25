@@ -60,12 +60,12 @@
     {% elif r.verdict == "worse" %}<b>Moins en forme que d'habitude</b> : FC {{ r.hr_diff | abs | round | int }} bpm plus haute que prévu à cette vitesse
     {% else %}<b>Conforme à ton habitude</b> : FC à {{ r.hr_diff | abs | round | int }} bpm près de celle attendue{% endif %}
   </p>
-  <p class="muted small">
+  <p class="muted small detail-only">
     {% if r.verdict != "same" %}À effort cardiaque égal, cela revient à courir environ {{ (r.speed_pct | abs | round(1) | string) | replace('.', ',') }} % {{ "plus vite" if r.speed_pct > 0 else "moins vite" }}. {% endif %}
     Sur {{ r.blocks }} minutes stables à <span data-num="{{ r.speed_mps * 3.6 }}" data-dec="1" data-unit="km/h"></span> de vitesse ajustée :
     FC {{ r.hr }} pour {{ r.expected_hr }} attendus (relation apprise sur {{ r.history_blocks }} minutes des 90 jours précédents).</p>
   {% if d.weather and d.weather.explained %}{% set x = d.weather.explained %}
-  <p class="small">Il faisait plus {{ "chaud" if x > 0 else "frais" }} que dans tes 90 jours précédents : d'après tes sorties, cela {{ "ajoute" if x > 0 else "retire" }} environ <b>{{ x | abs | round | int }} bpm</b> à ta FC. {{ tip("Effet mesuré sur tes propres sorties (page Forme). L'écart affiché au-dessus n'est pas corrigé : c'est une explication, pas un nouveau calcul.") }}</p>
+  <p class="small detail-only">Il faisait plus {{ "chaud" if x > 0 else "frais" }} que dans tes 90 jours précédents : d'après tes sorties, cela {{ "ajoute" if x > 0 else "retire" }} environ <b>{{ x | abs | round | int }} bpm</b> à ta FC. {{ tip("Effet mesuré sur tes propres sorties (page Forme). L'écart affiché au-dessus n'est pas corrigé : c'est une explication, pas un nouveau calcul.") }}</p>
   {% endif %}
   {% else %}
   <p class="muted small">Pas d'indicateur pour cette sortie : {{ f.reason }}.</p>
@@ -74,7 +74,7 @@
 
 {% if d.ef or d.decoupling_pct is not none %}
 {% macro dec(v, fmt) %}{{ (fmt % v) | replace('.', ',') | replace('-', '−') }}{% endmacro %}
-<section class="card efficiency">
+<section class="card efficiency detail-only">
   {% if d.ef %}
   <div class="eff-item">
     <h3>Efficiency Factor {{ tip("Vitesse divisée par la FC moyenne : mètres parcourus par minute pour chaque battement. Plus il est haut, plus tu vas vite pour un même effort cardiaque. Il baisse naturellement avec le dénivelé, le fractionné, la chaleur ou la fatigue : à comparer surtout entre sorties semblables. Sa tendance sur les sorties faciles et plates est sur la page Forme.") }}</h3>

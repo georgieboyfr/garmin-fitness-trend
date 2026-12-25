@@ -8,6 +8,8 @@
 <script>
   // thème choisi (clair, sombre ou automatique) appliqué avant l'affichage, sans flash
   try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  // affichage essentiel par défaut ; détaillé si c'est le choix gardé dans ce navigateur
+  try { if (localStorage.getItem("gft.detail") === "1") document.documentElement.dataset.detail = "1"; } catch (e) {}
 </script>
 <link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
 {% block head %}{% endblock %}
@@ -36,6 +38,8 @@
 
 <main class="page">
 {% block content %}{% endblock %}
+<p class="detail-switch"><button class="btn-ghost" type="button" id="detail-btn" aria-pressed="false">Afficher le détail</button>
+  <span class="small muted" id="detail-hint"></span></p>
 </main>
 
 <footer class="footer">Fitness Trend {{ version }}</footer>

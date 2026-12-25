@@ -1,5 +1,5 @@
 {% from "_estimateur.html" import tip with context %}
-<section class="card" id="pente">
+<section class="card detail-only" id="pente">
   <div class="card-head">
     <h2>Allure selon la pente {{ tip("Ton modèle allure-pente personnel, calé sur tes sorties de la période choisie en haut de page ({{ month_labels[months] }}) : dans chaque sortie, ta vitesse sur chaque pente (tranches de 2 %, pente lissée sur 50 m) est comparée à ta vitesse sur le plat de la même sortie, ce qui neutralise l'intensité (footing ou séance). Facteur 2 = deux fois plus de temps que sur le plat pour la même distance. Ce n'est pas un effort strictement égal : c'est ta façon habituelle de courir les pentes, marche en forte montée et retenue en descente comprises. La courbe pointillée est celle de Strava, qui sert à la VAP : l'effort à chaque pente, calé sur la FC de millions de sorties.") }}</h2>
   </div>

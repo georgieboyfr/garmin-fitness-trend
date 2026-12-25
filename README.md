@@ -31,7 +31,8 @@ Course à pied uniquement (route, trail, tapis) : les autres sports sont ignoré
   (CC BY 4.0, usage non commercial) : seuls la position arrondie à environ 10 km, l'altitude moyenne
   arrondie et le jour sont envoyés ; `WEATHER=0` dans le `.env` pour s'en passer.
 
-**Pages** (protégées par la connexion de l'admin, ordinateur et mobile, thème clair ou sombre)
+**Pages** (protégées par la connexion de l'admin, ordinateur et mobile, thème clair ou sombre,
+affichage essentiel ou détaillé)
 
 - **Accueil** : l'année en cours face à l'an dernier à la même date, projection de fin
   d'année, dernière sortie.
@@ -54,7 +55,8 @@ Course à pied uniquement (route, trail, tapis) : les autres sports sont ignoré
   allure-durée, VAM, meilleures montées par palier de D+.
 - **Forme** : VMA, VO2max estimée, FC au seuil (en % de la FC max) et allure au seuil ;
   fitness, fatigue et forme (modèle de Banister) situées dans l'historique, temps par zone de
-  FC, Efficiency Factor et découplage cardiaque, effet de la chaleur sur la FC.
+  FC, Efficiency Factor et découplage cardiaque, effet de la chaleur sur la FC,
+  tenue après 2 h, foulée (cadence).
 - **Courses** : détection automatique des courses, validation en un clic, forme le jour J.
 - **Estimateur** : temps de course « si je courais maintenant », avec une fourchette et un
   indice de confiance (élevée, moyenne, faible) qui en donne les raisons.
@@ -87,6 +89,10 @@ Course à pied uniquement (route, trail, tapis) : les autres sports sont ignoré
     tête, avec son rôle.
   - **Séances sur la montre** (v1.6) : un bouton envoie la séance dans le calendrier Garmin Connect,
     étape par étape, sans alerte d'allure ni de FC ; elle se met à jour ou se retire de la même façon.
+  - **Plan de course sur la montre** (v1.7) : le parcours en étapes avec les passages visés, ravitos
+    compris, et le ravitaillement à emporter d'après tes propres quantités par heure.
+  - Météo de chaque séance à ton heure habituelle, créneau plus favorable proposé (v1.7) ; fiabilité
+    du plan : fitness annoncée 4 semaines avant face à celle atteinte.
   - Plan qui suit ce que tu fais (v1.5) : après 2 semaines peu courues, il se reconstruit seul
     (reprise en endurance, puis phases recalculées) et te prévient ; il s'adapte au nombre de
     sorties que tu tiens vraiment ; semaine allégée seulement après de vraies semaines de
@@ -207,7 +213,7 @@ Seul l'export le plus récent compte ; un fichier déjà traité n'est pas relu.
 | 2. Statistiques | Pages Volume, Sorties, Performance, Forme, Courses ; fiche de sortie ; détection des courses | Terminée (v0.2) |
 | 3. Estimateur | Temps de course estimé depuis un GPX ou une distance et la forme actuelle (route : Riegel, références ajustées par la FC ; trail : modèle allure-pente personnel par tronçon, fatigue, arrêts), validé sur les courses passées, courses suivies semaine après semaine | Terminée (v0.3, compléments en v0.4 : confiance, limites à 95 %, repères de la page Forme) |
 | 4. Coach | Plan d'entraînement adaptatif autour des courses prévues (ou maintien de forme), séances détectées, bilan du dimanche, réajustement | Terminée (v1.0) |
-| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
+| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), plan de course sur la montre, créneaux météo, explication des sorties, endurance et foulée (v1.7), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
 
 Le détail et les décisions prises sont dans le cahier des charges,
 [`Stats running — idées pertinentes.md`](Stats%20running%20—%20idées%20pertinentes.md) ;
@@ -262,6 +268,10 @@ construit l'image pour amd64 et arm64 et la publie sur
   (pas de LLM) : ce sont des extensions prévues.
 - Météo : valeurs de modèles à l'ombre, pour un lieu arrondi, pas une mesure sur place. L'effet de la
   chaleur est une tendance statistique : fatigue, humidité et soleil n'en sont pas séparés.
+- Plan de course : la montre mesure rarement la distance exacte du parcours ; les étapes se décalent
+  un peu, sauf aux ravitos où le bouton Lap les recale.
+- Créneaux météo : un seul lieu, celui d'où partent le plus de tes sorties des 60 derniers jours.
+- Tenue après 2 h : la pente est prise en compte, pas la technicité du terrain.
 - Séances sur la montre : l'envoi passe par l'API non officielle de Garmin Connect ; seules les séances
   de la semaine en cours s'envoient, une par une. Celles déjà faites restent dans ta bibliothèque
   Garmin tant que tu ne les y supprimes pas.

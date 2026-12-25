@@ -1,4 +1,5 @@
 """Prévisions et créneaux des séances ; phrase d'explication d'une sortie."""
+
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -8,7 +9,7 @@ from app import db, explain, forecast, settings
 from tests.test_weather import add
 
 TZ = ZoneInfo("Europe/Paris")
-DAY = date(2026, 7, 14)                              # un mardi
+DAY = date(2026, 7, 14)  # un mardi
 NOW = datetime(2026, 7, 13, 12, tzinfo=UTC)
 
 
@@ -16,8 +17,13 @@ def hours(temp=lambda h: 20.0, rain=lambda h: 0, days=3):
     """Prévision horaire à partir de la veille, température et pluie selon l'heure locale."""
     start = datetime(2026, 7, 13, tzinfo=TZ)
     at = [start + timedelta(hours=k) for k in range(24 * days)]
-    return {"time": [int(t.timestamp()) for t in at], "temp": [temp(t.hour) for t in at],
-            "rain_pct": [rain(t.hour) for t in at], "rain_mm": [0] * len(at), "wind": [8] * len(at)}
+    return {
+        "time": [int(t.timestamp()) for t in at],
+        "temp": [temp(t.hour) for t in at],
+        "rain_pct": [rain(t.hour) for t in at],
+        "rain_mm": [0] * len(at),
+        "wind": [8] * len(at),
+    }
 
 
 def acts(*starts, n=10):
@@ -33,9 +39,9 @@ def test_a_cooler_hour_is_proposed_only_within_the_runner_habits():
     got = forecast.slot(SESSION, hot_evening, starts, TZ, NOW)
     assert got["usual"]["hour"] == 18 and got["usual"]["temp"] == 31
     assert got["better"]["hour"] == 8 and got["better"]["temp"] < 20 and not got["effort"]
-    only_evening = forecast.usual_hours(acts(18, 18, 19), DAY)          # ne court jamais le matin
+    only_evening = forecast.usual_hours(acts(18, 18, 19), DAY)  # ne court jamais le matin
     got = forecast.slot(SESSION, hot_evening, only_evening, TZ, NOW)
-    assert got["better"] is None and got["effort"]                      # chaud partout : l'effort
+    assert got["better"] is None and got["effort"]  # chaud partout : l'effort
 
 
 def test_no_proposal_for_a_small_gain_or_without_history():
@@ -65,10 +71,17 @@ def conn(config):
 def test_forecast_job_uses_the_usual_place_and_expires(conn, config):
     for i in range(3):
         add(conn, i + 1, NOW - timedelta(days=i + 1))
-    add(conn, 9, NOW - timedelta(days=5), lat=48.85)                   # une sortie ailleurs
+    add(conn, 9, NOW - timedelta(days=5), lat=48.85)  # une sortie ailleurs
     urls, h = [], hours()
-    reply = {"hourly": {"time": h["time"], "temperature_2m": h["temp"],
-                        "precipitation_probability": h["rain_pct"], "precipitation": h["rain_mm"], "wind_speed_10m": h["wind"]}}
+    reply = {
+        "hourly": {
+            "time": h["time"],
+            "temperature_2m": h["temp"],
+            "precipitation_probability": h["rain_pct"],
+            "precipitation": h["rain_mm"],
+            "wind_speed_10m": h["wind"],
+        }
+    }
     job = forecast.ForecastJob(config, get_json=lambda u: urls.append(u) or reply)
     assert job.run(conn, NOW) and not job.run(conn, NOW + timedelta(hours=1)) and len(urls) == 1
     assert "latitude=45.2&" in urls[0] and "forecast_days=7" in urls[0]
@@ -79,10 +92,12 @@ def test_forecast_job_uses_the_usual_place_and_expires(conn, config):
 
     def down(url):
         raise OSError("panne")
+
     assert not forecast.ForecastJob(config, get_json=down).run(conn, NOW)
 
 
 # ---------- explication d'une sortie ----------
+
 
 def form(diff):
     verdict = "same" if abs(diff) < 3 else "better" if diff < 0 else "worse"

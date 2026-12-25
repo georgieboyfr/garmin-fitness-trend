@@ -136,6 +136,33 @@
   }));
   openOnClick(decChart, D.decoupling);
 
+  // ---------- tenue après 2 h ----------
+  const endChart = GFT.chart("chart-endurance", (t) => ({
+    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+    tooltip: { ...t.tooltip, formatter: (p) => { const d = D.endurance[p.dataIndex];
+      const name = document.createElement("i"); name.textContent = d.name || "Sortie";
+      return `${dateFmt(d.date)}<br><b>${GFT.num(d.speed_pct, 1)} %</b> de vitesse perdue après 2 h`
+        + `<br>${GFT.num(d.hours, 1)} h · ${name.innerHTML}`; } },
+    xAxis: { type: "time", ...t.axis },
+    yAxis: { type: "value", ...t.axis, axisLabel: { ...t.axis.axisLabel, formatter: "{value} %" } },
+    series: [{ type: "scatter", symbolSize: 8, data: D.endurance.map((d) => [d.date, d.speed_pct]),
+      itemStyle: { color: t.accent, opacity: 0.7 },
+      markLine: { silent: true, symbol: "none", data: [{ yAxis: 0 }], label: { show: false },
+        lineStyle: { color: t.muted, type: "dashed" } } }],
+  }));
+  if (endChart) openOnClick(endChart, D.endurance);
+
+  // ---------- foulée ----------
+  GFT.chart("chart-stride", (t) => ({
+    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+    tooltip: { trigger: "axis", ...t.tooltip, formatter: (ps) =>
+      `${GFT.pace(D.stride[ps[0].dataIndex].pace_s_km)}<br><b>${GFT.num(ps[0].value)} pas/min</b>` },
+    xAxis: { type: "category", data: D.stride.map((d) => GFT.pace(d.pace_s_km).replace(" /km", "")), ...t.axis },
+    yAxis: { type: "value", scale: true, ...t.axis },
+    series: [{ type: "line", data: D.stride.map((d) => Math.round(d.spm)), symbolSize: 7,
+      lineStyle: { width: 2, color: t.accent }, itemStyle: { color: t.accent } }],
+  }));
+
   // ---------- chaleur : écart de FC selon la température ----------
   if (document.getElementById("chart-heat")) {
     const signed = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${GFT.num(Math.abs(v), 1)}`;

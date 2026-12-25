@@ -4,6 +4,19 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+Mieux utiliser ce que l'application sait déjà. Migration de base : version 23. Les métriques de toutes les sorties sont recalculées à la première synchro (sans rien redemander à Garmin).
+
+### Ajouté
+- Fiche d'une course : « Envoyer ce plan sur la montre ». Le parcours en étapes (montées, descentes, ravitos ; km ou blocs de 5 km sur route), chaque note avec le passage visé et l'allure, pour le temps choisi, sans alerte. Aux ravitos, le bouton Lap recale la montre.
+- Fiche d'une course : ravitaillement entre deux ravitos (glucides, eau, eau par forte chaleur), avec tes propres quantités par heure, et la prévision météo dans les deux semaines avant un trail sur GPX.
+- Cette semaine : météo de chaque séance à ton heure habituelle, et un créneau nettement plus favorable s'il y en a un parmi les heures où tu cours vraiment. Par forte chaleur, une séance dure se court à l'effort.
+- Fiche d'une sortie : une phrase qui explique ta FC (chaleur, jours chargés, reprise, forme), ou qui dit que rien ne l'explique.
+- Page Forme : tenue après 2 h (vitesse perdue sur tes sorties longues, par année) et foulée (cadence selon l'allure et la pente, en fin de sortie longue, par année).
+- Plan du coach : « Peux-tu te fier au plan ? », la fitness annoncée 4 semaines avant face à celle atteinte.
+
+### Modifié
+- Affichage essentiel par défaut : les blocs d'analyse (Efficiency Factor, découplage, foulée, modèle de pente…) sont repliés. « Afficher le détail », en bas de page, les remet tous ; le choix est gardé dans le navigateur.
+
 ## [1.6.0] - 2026-12-25
 
 Séances du coach sur la montre et météo des sorties. Migration de base : version 22 (séances envoyées, météo des sorties) ; une version plus ancienne ne peut plus lire la base, sauf à restaurer une sauvegarde.

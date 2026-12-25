@@ -131,7 +131,7 @@
 </section>
 
 <section class="grid-2">
-  <article class="card">
+  <article class="card detail-only">
     <h2>Pic de fitness par année {{ tip("La plus haute fitness atteinte chaque année, et sa date : le niveau de charge maximal que tu as tenu.") }}</h2>
     <div class="chart chart-small" id="chart-peaks" role="img" aria-label="Pic de fitness de chaque année"></div>
   </article>
@@ -142,7 +142,7 @@
   </article>
 </section>
 
-<section class="card">
+<section class="card detail-only">
   <div class="card-head">
     <h2>Efficiency Factor {{ tip("Vitesse (m/min) divisée par la FC moyenne, sur les sorties faciles et plates : route, moins de 10 m de D+ par km, au moins 30 min, FC moyenne sous la zone 3. S'il monte, tu cours plus vite pour le même effort cardiaque.") }}</h2>
     <span class="muted small">{{ data.ef_points | length }} sorties retenues</span>
@@ -157,13 +157,39 @@
   <div class="chart" id="chart-ef" role="img" aria-label="Efficiency Factor des sorties faciles et plates"></div>
 </section>
 
-<section class="card">
+<section class="card detail-only">
   <div class="card-head">
     <h2>Découplage cardiaque {{ tip("Perte d'efficacité entre la première et la seconde moitié de la sortie (la FC dérive pour la même vitesse). Sous 5 %, ta base d'endurance tient sur cette durée. Calculé seulement sur les sorties d'au moins une heure en mouvement sur route plate (moins de 10 m de D+ par km) : en trail ou sur un parcours vallonné, la pente fausse le rapport entre allure et FC.") }}</h2>
     <span class="muted small">{{ data.decoupling | length }} sorties sur route plate d'au moins une heure</span>
   </div>
   <div class="chart" id="chart-decoupling" role="img" aria-label="Découplage cardiaque des sorties de plus d'une heure"></div>
 </section>
+
+{% macro one(v) %}{{ ('%.1f' % v) | replace('.', ',') | replace('-', '−') }}{% endmacro %}
+<section class="card" id="duree">
+  <div class="card-head">
+    <h2>Tenue après 2 h {{ tip("Sur tes sorties d'au moins 2 h 30 en mouvement : ta vitesse après 2 h face à celle d'entre 30 min et 2 h, en vitesse ajustée à la pente (le relief est donc pris en compte, pas la technicité du terrain). Baisse d'efficacité : la même chose à FC égale. Plus c'est proche de zéro, mieux tu tiens. À comparer d'une année à l'autre, pas d'une sortie à l'autre : une sortie faite exprès en accélérant donne une baisse négative.") }}</h2>
+    <span class="muted small">{{ endurance.points | length }} sorties longues</span>
+  </div>
+  {% if endurance.years %}
+  {% set last = endurance.years[-1] %}
+  <p>En {{ last.year }}, tu perds <b>{{ one(last.speed_pct) }} %</b> de vitesse après 2 h{% if last.eff_pct is not none %}, et {{ one(last.eff_pct) }} % à effort cardiaque égal{% endif %}{% if endurance.years | length > 1 %}{% set before = endurance.years[-2] %} (en {{ before.year }} : {{ one(before.speed_pct) }} %){% endif %}.</p>
+  {% elif endurance.points %}<p class="muted small">Il faut au moins 3 sorties longues dans une année pour en tirer une tendance.</p>
+  {% else %}<p class="muted small">Aucune sortie de plus de 2 h 30 en mouvement pour l'instant.</p>{% endif %}
+  {% if endurance.points %}<div class="chart" id="chart-endurance" role="img" aria-label="Baisse de vitesse après 2 h de chaque sortie longue"></div>{% endif %}
+</section>
+
+{% if stride %}
+<section class="card detail-only" id="foulee">
+  <div class="card-head">
+    <h2>Foulée {{ tip("Cadence en pas par minute (les deux pieds), en courant. Elle monte avec la vitesse : on ne compare donc que des allures égales. Il n'y a pas de cadence idéale valable pour tout le monde ; ce qui compte est ton évolution. Une cadence qui baisse en fin de sortie longue, à la même allure, est un signe de fatigue musculaire.") }}</h2>
+  </div>
+  <p>À ton allure habituelle sur le plat (<span data-pace="{{ stride.usual_pace_s_km }}"></span>) : <b>{{ stride.usual_spm | round | int }} pas/min</b>{% if stride.up %} · en montée {{ stride.up | round | int }}{% endif %}{% if stride.down %} · en descente {{ stride.down | round | int }}{% endif %}.</p>
+  {% if stride.fatigue %}<p class="small">{% if stride.fatigue.spm <= -1 %}En seconde moitié de tes sorties longues, elle baisse de {{ stride.fatigue.spm | abs | round | int }} pas/min à la même allure{% elif stride.fatigue.spm >= 1 %}En seconde moitié de tes sorties longues, elle monte de {{ stride.fatigue.spm | round | int }} pas/min à la même allure{% else %}Elle ne change pas en seconde moitié de tes sorties longues{% endif %} <span class="muted">({{ stride.fatigue.n }} sorties d'au moins 1 h 30)</span>.</p>{% endif %}
+  {% if stride.years | length > 1 %}<p class="small muted">À cette allure, par année : {% for y in stride.years %}{{ y.year }} : {{ y.spm | round | int }}{{ " · " if not loop.last }}{% endfor %}.</p>{% endif %}
+  {% if stride.by_pace | length > 2 %}<div class="chart chart-small" id="chart-stride" role="img" aria-label="Cadence selon l'allure sur le plat"></div>{% endif %}
+</section>
+{% endif %}
 
 <section class="card" id="chaleur">
   {% set e = heat.effect %}
@@ -183,7 +209,7 @@
   <p class="small muted">Météo : <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0), moyennée sur chaque sortie.</p>
 </section>
 
-<script type="application/json" id="page-data">{{ {"heat": heat.points, "series": data.series, "peaks": data.peaks, "ef_points": data.ef_points, "ef_monthly": data.ef_monthly, "ef_trend": data.ef_trend, "decoupling": data.decoupling, "zones": data.zones, "zone_labels": zone_labels} | tojson }}</script>
+<script type="application/json" id="page-data">{{ {"heat": heat.points, "endurance": endurance.points, "stride": stride.by_pace if stride else [], "series": data.series, "peaks": data.peaks, "ef_points": data.ef_points, "ef_monthly": data.ef_monthly, "ef_trend": data.ef_trend, "decoupling": data.decoupling, "zones": data.zones, "zone_labels": zone_labels} | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}

@@ -175,6 +175,33 @@ const GFT = (() => {
            dayOfYear, todayLine, todayButton };
 })();
 
+// ---------- affichage essentiel ou détaillé, le même sur toutes les pages ----------
+document.addEventListener("DOMContentLoaded", () => {
+  const btn = document.getElementById("detail-btn"), hint = document.getElementById("detail-hint");
+  const count = document.querySelectorAll(".detail-only").length;
+  if (!btn) return;
+  if (!count) { btn.parentElement.hidden = true; return; }
+  const root = document.documentElement;
+  const show = () => {
+    const on = root.dataset.detail === "1";
+    btn.textContent = on ? "Revenir à l'essentiel" : "Afficher le détail";
+    btn.setAttribute("aria-pressed", String(on));
+    hint.textContent = on ? "" : `${count} bloc${count > 1 ? "s" : ""} en plus sur cette page`;
+  };
+  const set = (on) => {
+    if (on) root.dataset.detail = "1"; else delete root.dataset.detail;
+    try { on ? localStorage.setItem("gft.detail", "1") : localStorage.removeItem("gft.detail"); } catch (e) { /* privé */ }
+    show();
+    window.dispatchEvent(new Event("resize"));        // graphiques cachés jusque-là : bonne taille
+  };
+  // lien direct vers un bloc de détail : l'afficher
+  const reveal = () => { if (location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)))?.closest(".detail-only")) set(true); };
+  btn.addEventListener("click", () => set(root.dataset.detail !== "1"));
+  window.addEventListener("hashchange", reveal);
+  show();
+  reveal();
+});
+
 // ---------- menu sur petit écran ----------
 (() => {
   const btn = document.getElementById("nav-toggle"), bar = document.querySelector(".topbar");

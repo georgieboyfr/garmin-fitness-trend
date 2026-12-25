@@ -77,3 +77,20 @@ def test_fuel_settings_are_checked():
     for bad in ({"carbs_g_h": 500}, {"water_ml_h": "beaucoup"}, {"sel": 1}):
         with pytest.raises(ValueError):
             settings.VALIDATORS["fuel"](bad)
+
+
+def test_legs_from_the_real_trail_estimator():
+    from app import trail
+    from app.track_parser import parse_route
+    from tests.test_trail import DAY, SLOPE_MODEL, eff, gpx, line
+    lats, lons, eles = parse_route(gpx(line(12, lambda d: 300 - abs(d - 6000) * 0.05)))
+    stations = [{"km": 6.0, "name": "Sommet", "stop_min": 5.0}, {"km": 9.0, "name": "Ferme", "stop_min": 2.0}]
+    r = trail.predict_trail(trail.route_profile(lats, lons, eles), SLOPE_MODEL,
+                            [eff("distance", 10000, 3000, "2026-10-01")], DAY, aid_stations=stations)
+    legs = rp.trail_legs(r["segments"], r["aid_stations"])
+    assert [x["name"] for x in legs if x.get("stop")] == ["Sommet", "Ferme"]
+    assert [x["seconds"] for x in legs if x.get("stop")] == [300, 120]
+    assert sum(x["seconds"] for x in legs) == pytest.approx(r["realistic_s"], abs=3)
+    assert sum(x["end_km"] - x["start_km"] for x in legs) == pytest.approx(r["distance_m"] / 1000, abs=0.05)
+    times = [x["passage_s"] for x in legs]
+    assert times == sorted(times) and all(x["seconds"] > 0 for x in legs)

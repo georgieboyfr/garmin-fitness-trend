@@ -92,6 +92,21 @@ def steady_blocks(conn) -> list[tuple[str, float, float]]:
         for v, h in json.loads(r[1])]
 
 
+def long_runs_and_stride(conn) -> tuple[list[dict], list[dict]]:
+    """Demi-heures des sorties longues (endurance.py) et cadence de chaque sortie (stride.py)."""
+    import json
+
+    rows = conn.execute(
+        "SELECT x.id, x.start_time_local, n.name, m.half_hours, m.stride FROM activity_metrics m"
+        " JOIN activities x ON x.id = m.activity_id JOIN activity_names n ON n.activity_id = x.id"
+        " WHERE x.deleted_in_garmin = 0 AND (m.half_hours IS NOT NULL OR m.stride IS NOT NULL)"
+        " ORDER BY x.start_time_local").fetchall()
+    return ([{"id": r["id"], "date": r["start_time_local"][:10], "name": r["name"],
+              "bins": json.loads(r["half_hours"])} for r in rows if r["half_hours"]],
+            [{"date": r["start_time_local"][:10], "rows": json.loads(r["stride"])}
+             for r in rows if r["stride"]])
+
+
 def track_signatures(conn) -> dict:
     """Tracé résumé (routes.signature : points lat, lon) de chaque sortie."""
     return {r[0]: np.frombuffer(r[1], dtype=np.float64).reshape(-1, 2)

@@ -98,3 +98,28 @@
   <p>{% if cal.upcoming %}Aucune course A dans ton calendrier : donne la priorité A à ton objectif principal dans <a href="?vue=echeances">Échéances</a> pour que le coach construise un plan vers elle.{% else %}Pas assez de sorties pour construire une semaine : ajoute une course dans <a href="?vue=echeances">Échéances</a> ou renseigne tes disponibilités.{% endif %}</p>
 </section>
 {% endif %}
+{% if reliability and (reliability.rows or reliability.next) %}
+{% macro n1(v) %}{{ ('%.1f' % v) | replace('.', ',') | replace('-', '−') }}{% endmacro %}
+<section class="card detail-only" id="fiabilite">
+  <div class="card-head">
+    <h2>Peux-tu te fier au plan ? {{ tip("Chaque lundi, le coach note la fitness qu'il prévoit 4 semaines plus tard. Une fois ces semaines passées, on la compare à celle que tu as atteinte. « Suivi » : tu as fait entre 80 et 120 % de la charge prévue. Quand le plan n'est pas suivi, l'écart vient surtout de là, pas de la prévision. Les plans « rejoués » ont été recalculés après coup avec tes réglages d'aujourd'hui.") }}</h2>
+  </div>
+  {% if reliability.typical_error is not none %}
+  <p>Quand tu suis le plan, la fitness annoncée 4 semaines avant tombe à <b>± {{ n1(reliability.typical_error) }} point{{ "s" if reliability.typical_error >= 2 }}</b> près <span class="muted small">({{ reliability.followed }} plans suivis)</span>.</p>
+  {% elif reliability.rows %}
+  <p class="small muted">Pas encore assez de plans suivis pour conclure : {{ reliability.followed }} sur les 3 nécessaires.</p>
+  {% else %}
+  <p class="small muted">Premier résultat après le <span data-short-date="{{ reliability.next }}"></span>.</p>
+  {% endif %}
+  {% if reliability.rows %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Plan du</th><th>Prévue</th><th>Atteinte</th><th>Écart</th><th>Charge faite</th></tr></thead>
+      <tbody>{% for x in reliability.rows | reverse %}
+        <tr><td><span data-short-date="{{ x.monday }}"></span>{% if x.replayed %} <span class="muted small">rejoué</span>{% endif %}</td><td>{{ n1(x.predicted) }}</td><td class="strong">{{ n1(x.reached) }}</td><td>{{ "+" if x.error > 0 }}{{ n1(x.error) }}</td><td>{% if x.share_pct is not none %}{{ x.share_pct }} %{% if x.followed %} <span class="muted small">suivi</span>{% endif %}{% else %}—{% endif %}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}

@@ -25,10 +25,12 @@ from . import (
     coach_follow,
     coach_live,
     coach_plan,
+    coach_reliability,
     coach_review,
     courses,
     db,
     detail,
+    endurance,
     estimator,
     explain,
     forecast,
@@ -43,6 +45,7 @@ from . import (
     scheduler,
     settings,
     stats,
+    stride,
     tracked,
     trail,
     vma_tests,
@@ -207,12 +210,15 @@ def forme(request: Request):
         training = settings.get(conn, "training")
         latest_vma = vma_tests.latest(vma_tests.all_vmas(acts, efforts, conn, training), today)
         heat = _heat(request, conn, today)
+        long_runs, cadence = queries.long_runs_and_stride(conn)
     finally:
         conn.close()
     return render(request, "forme.html", "/forme", data=stats.forme(acts, today, lthr),
                   physio=physio.physiology(efforts, today, lthr_est, params["hr_max"], trend,
                                            latest_vma["kmh"] if latest_vma else None),
-                  lthr_used=lthr, zone_labels=metrics.zone_labels(lthr, params["hr_max"]), heat=heat)
+                  lthr_used=lthr, zone_labels=metrics.zone_labels(lthr, params["hr_max"]), heat=heat,
+                  endurance=endurance.by_year(long_runs),
+                  stride=stride.analysis(cadence, (today - timedelta(days=365)).isoformat()))
 
 
 @router.get("/sorties/{activity_id}")
@@ -650,7 +656,7 @@ def coach_page(request: Request, vue: str = ""):
         upcoming_tracked = [r for r in co.tracked_races
                             if not r["race_date"] or r["race_date"] >= today.isoformat()]
         effects = co.period_effects() if vue == "reglages" else {}
-        plan = week = bilan = next_week = maintenance = None
+        plan = week = bilan = next_week = maintenance = reliability = None
         week_races, suggestions, monotony, recalculated = [], [], None, None
         library = co.library() if vue == "seances" else None
         if vue in ("semaine", "plan"):
@@ -669,6 +675,9 @@ def coach_page(request: Request, vue: str = ""):
                 # le dimanche, la semaine suivante tient compte des réponses du bilan du jour
                 nxt = co.adjust_for(monday_ + timedelta(days=7)) if reviewed == monday_ else None
                 plan = co.plan_on(today, cal["main"], [co.adjust_for(monday_), nxt])
+                reliability = coach_reliability.review(
+                    coach_reliability.stored(conn), estimator._daily_load(co.data["acts"]),
+                    lambda d: tracked.fitness_on(co.data["acts"], d), today)
             if frozen and frozen.get("maintenance"):
                 # sans course à venir : maintien de forme, et des distances cohérentes avec la forme
                 maintenance = plan if plan and plan.get("maintenance") else frozen
@@ -707,7 +716,7 @@ def coach_page(request: Request, vue: str = ""):
     return render(request, "coach.html", "/coach", calendar=cal, vue=vue,
                   availability=co.availability, plan=plan, week=week, bilan=bilan,
                   week_races=week_races, next_week=next_week, maintenance=maintenance,
-                  recalculated=recalculated,
+                  recalculated=recalculated, reliability=reliability,
                   suggestions=suggestions, monotony=monotony, library=library,
                   next_week_choices=coach_review.NEXT_WEEK, feeling_choices=coach_review.FEELINGS,
                   inferred=co.inferred, availability_saved=co.profile["availability"] is not None,
