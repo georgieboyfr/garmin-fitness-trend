@@ -17,6 +17,7 @@ import re
 import threading
 from datetime import UTC, date, datetime
 
+NAME_MAX = 80
 NOTE_MAX = 200                  # caractères par note d'étape
 DESCRIPTION_MAX = 500
 TOLERANCE_MIN = 0.35            # écart accepté entre la durée lue dans le texte et celle de l'étape
@@ -185,8 +186,14 @@ def _executable(st: dict, order: int) -> dict:
 
 def workout(session: dict) -> dict:
     """Entraînement Garmin Connect (JSON) d'une séance du coach, sans aucune cible."""
+    return workout_payload(f"{session['label']} · {session['minutes']} min", watch_steps(session),
+                           session["minutes"] * 60, session.get("description"))
+
+
+def workout_payload(name: str, watch: list[dict], seconds: float, description: str | None = None) -> dict:
+    """JSON Garmin d'une suite d'étapes de la montre (watch_steps, race_plan)."""
     order, steps = 0, []
-    for st in watch_steps(session):
+    for st in watch:
         order += 1
         if "times" not in st:
             steps.append(_executable(st, order))
@@ -201,11 +208,11 @@ def workout(session: dict) -> dict:
             order += 1
             group["workoutSteps"].append(_executable(inner, order))
         steps.append(group)
-    out = {"workoutName": f"{session['label']} · {session['minutes']} min", "sportType": dict(_RUNNING),
-           "estimatedDurationInSecs": round(session["minutes"] * 60),
+    out = {"workoutName": name[:NAME_MAX], "sportType": dict(_RUNNING),
+           "estimatedDurationInSecs": round(seconds),
            "workoutSegments": [{"segmentOrder": 1, "sportType": dict(_RUNNING), "workoutSteps": steps}]}
-    if session.get("description"):
-        out["description"] = session["description"][:DESCRIPTION_MAX]
+    if description:
+        out["description"] = description[:DESCRIPTION_MAX]
     return out
 
 
@@ -254,10 +261,11 @@ def _delete(call, *args):
             raise
 
 
-def send(conn, client, day: date, session: dict) -> dict:
+def send(conn, client, day: date, session: dict, payload: dict | None = None) -> dict:
     """Envoie une séance dans le calendrier Garmin, ou remplace celle déjà envoyée ce jour-là. Chaque
-    étape réussie est enregistrée aussitôt : un échec au milieu ne laisse pas de doublon."""
-    payload, iso = workout(session), day.isoformat()
+    étape réussie est enregistrée aussitôt : un échec au milieu ne laisse pas de doublon. payload :
+    entraînement déjà prêt (plan de course), sinon celui de la séance."""
+    payload, iso = payload or workout(session), day.isoformat()
     with _send_lock:
         row = conn.execute("SELECT * FROM watch_workouts WHERE day=?", (iso,)).fetchone()
         workout_id, schedule_id = (row["workout_id"], row["schedule_id"]) if row else (None, None)

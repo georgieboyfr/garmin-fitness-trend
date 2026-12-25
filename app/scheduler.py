@@ -50,13 +50,14 @@ def is_due(now_local: datetime, cfg: dict, last_auto_day: str | None) -> bool:
 
 
 class DailyScheduler:
-    def __init__(self, config, sync, account, interval_s=60, backup=None, weather=None):
+    def __init__(self, config, sync, account, interval_s=60, backup=None, weather=None, forecast=None):
         self.config = config
         self.sync = sync
         self.account = account
         self.interval_s = interval_s
         self.backup = backup
         self.weather = weather
+        self.forecast = forecast
         self._stop = threading.Event()
         self._thread = None
 
@@ -169,6 +170,8 @@ class DailyScheduler:
             return 0
         conn = db.connect(self.config.db_path)
         try:
+            if self.forecast is not None:          # prévisions des prochains jours (forecast.py)
+                self.forecast.run(conn)
             return self.weather.run(conn)
         finally:
             conn.close()

@@ -210,12 +210,16 @@ def runs_with_weather(conn) -> list[dict]:
 
 
 def heat_points(runs: list[dict], today: date) -> list[dict]:
+    return [g for g in hr_gaps(runs, today) if g["extra"] is not None]
+
+
+def hr_gaps(runs: list[dict], today: date) -> list[dict]:
     """Pour chaque sortie : écart de FC à l'attendu (bpm) et chaleur de plus ou de moins que dans les
-    90 jours précédents (degrés au-dessus de HEAT_BASE_C)."""
+    90 jours précédents (degrés au-dessus de HEAT_BASE_C ; None si la météo n'est pas connue)."""
     since = (today - timedelta(days=365 * YEARS)).isoformat()
     out, first = [], 0
     for i, r in enumerate(runs):
-        if r["start"] < since or r["temp"] is None or len(r["blocks"]) < hr_speed.MIN_ACTIVITY_BLOCKS:
+        if r["start"] < since or len(r["blocks"]) < hr_speed.MIN_ACTIVITY_BLOCKS:
             continue
         window = (datetime.fromisoformat(r["start"]) - timedelta(days=hr_speed.HISTORY_DAYS)).isoformat()
         while runs[first]["start"] < window:
@@ -225,11 +229,12 @@ def heat_points(runs: list[dict], today: date) -> list[dict]:
         known = [(heat(x["temp"]), len(x["blocks"])) for x in past if x["temp"] is not None]
         weight = sum(n for _, n in known)
         # la chaleur habituelle n'a de sens que si la météo de presque toute la période est connue
-        if not result or weight < 0.8 * sum(len(x["blocks"]) for x in past):
+        if not result:
             continue
-        usual = sum(h * n for h, n in known) / weight
+        enough = r["temp"] is not None and weight and weight >= 0.8 * sum(len(x["blocks"]) for x in past)
+        extra = round(heat(r["temp"]) - sum(h * n for h, n in known) / weight, 2) if enough else None
         out.append({"id": r["id"], "date": r["start"][:10], "name": r["name"], "temp": r["temp"],
-                    "hr_diff": result["hr_diff"], "extra": round(heat(r["temp"]) - usual, 2)})
+                    "hr_diff": result["hr_diff"], "extra": extra})
     return out
 
 
@@ -258,8 +263,9 @@ def heat_effect(points: list[dict]) -> dict:
 
 def analysis(conn, today: date) -> dict:
     """Points et effet mesuré, pour la page Forme et la fiche de sortie."""
-    points = heat_points(runs_with_weather(conn), today)
-    return {"points": points, "effect": heat_effect(points), "base": HEAT_BASE_C}
+    gaps = hr_gaps(runs_with_weather(conn), today)
+    points = [g for g in gaps if g["extra"] is not None]
+    return {"gaps": gaps, "points": points, "effect": heat_effect(points), "base": HEAT_BASE_C}
 
 
 def explained(result: dict, activity_id: int) -> float | None:

@@ -45,6 +45,10 @@
     <footer class="muted">{% if d.hrss_per_h is not none %}{{ d.hrss_per_h }} par heure{% endif %}</footer></article>
 </section>
 
+{% if d.explanation %}
+<p class="explain tone-{{ d.explanation.tone }}">{{ d.explanation.text }}</p>
+{% endif %}
+
 {% set f = d.form_of_day %}
 <section class="card form-day {{ 'state-' ~ {'better': 'good', 'same': 'neutral', 'worse': 'warn'}[f.result.verdict] if f.result else '' }}">
   <div class="card-head">

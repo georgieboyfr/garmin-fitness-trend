@@ -505,3 +505,29 @@ def test_coach_sends_a_session_to_the_watch(client, config, monkeypatch):
     assert client.post("/coach/montre", json={"date": "2026-11-10", "remove": True}).status_code == 200
     assert not garmin.workouts and watch.sent(conn) == {}
     conn.close()
+
+
+def test_race_plan_is_sent_to_the_watch(client, config, monkeypatch):
+    from app import coach, race_plan, watch
+    from tests.test_watch import Garmin
+    conn = db.connect(config.db_path)
+    race_id = coach.create(conn, {"name": "10 km du lac", "race_date": "2027-02-14", "priority": "A",
+                                  "gpx_id": None, "distance_m": 10000.0, "gain_m": 0.0, "target_s": 2700.0})
+    url = f"/coach/courses/{race_id}/montre"
+    assert client.post(url, json={"target_s": 2700}).status_code == 401
+    login(client)
+    assert client.post(url, json={}).status_code == 400
+    assert client.post(url, json={"target_s": 2700}).status_code == 409        # pas d'estimation possible
+    splits = {"kind": "road", "distance_m": 10000, "gain_m": 0, "base_s": 3000, "aid": [], "kms": [],
+              "legs": race_plan.road_legs(10000, 3000)}
+    monkeypatch.setattr(coach, "race_splits", lambda *a, **k: splits)
+    garmin = Garmin()
+    monkeypatch.setattr(client.app.state.garmin_account, "client", lambda: garmin)
+    assert client.post("/coach/ravitaillement", json={"carbs_g_h": 999}).status_code == 400
+    assert client.post("/coach/ravitaillement", json={"carbs_g_h": 60, "water_ml_h": 500}).status_code == 200
+    assert client.post(url, json={"target_s": 2700}).status_code == 200
+    assert [w["workoutName"] for w in garmin.workouts.values()] == ["10 km du lac · 45:00"]
+    r = client.get(f"/coach/courses/{race_id}")
+    assert r.status_code == 200 and "Dans ton calendrier Garmin" in r.text and "Ravitaillement" in r.text
+    assert client.post(url, json={"remove": True}).status_code == 200 and watch.sent(conn) == {}
+    conn.close()

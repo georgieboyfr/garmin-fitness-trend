@@ -30,6 +30,8 @@ from . import (
     db,
     detail,
     estimator,
+    explain,
+    forecast,
     garmin_account,
     gpx_store,
     hr_speed,
@@ -37,6 +39,7 @@ from . import (
     metrics_job,
     physio,
     queries,
+    race_plan,
     scheduler,
     settings,
     stats,
@@ -228,9 +231,16 @@ def sortie(request: Request, activity_id: int):
         try:
             data["race_status"] = queries.race_decisions(conn).get(activity_id)
             data["weather"] = weather.of_activity(conn, activity_id)
-            if data["weather"] and data["form_of_day"]["result"]:
-                data["weather"]["explained"] = weather.explained(_heat(request, conn, _today(request)),
-                                                                 activity_id)
+            form, heat = data["form_of_day"]["result"], None
+            if form:
+                analysis = _heat(request, conn, _today(request))
+                heat = weather.explained(analysis, activity_id)
+                if data["weather"]:
+                    data["weather"]["explained"] = heat
+                day = next(a["start"].date() for a in acts if a["id"] == activity_id)
+                data["explanation"] = explain.sentence(
+                    form, heat, explain.load_context(estimator._daily_load(acts), day),
+                    explain.streak_until(analysis["gaps"], activity_id), data["race_status"] == "confirmed")
         finally:
             conn.close()
     if data is None:
@@ -669,6 +679,8 @@ def coach_page(request: Request, vue: str = ""):
                 if plan and plan["weeks"] and plan["weeks"][0]["monday"] == frozen["weeks"][0]["monday"]:
                     plan["weeks"][0] = frozen["weeks"][0]
                 week = watch.annotate(co.week_view(monday_, frozen), watch.sent(conn))
+                forecast.annotate(week, forecast.stored(conn, "home"), co.data["acts"],
+                                  ZoneInfo(cfg.timezone), datetime.now(UTC))
                 monotony = coach_plan.monotony(co.data["acts"], today, frozen["weeks"][0], frozen["rates"])
                 # aperçu de la semaine suivante : celle du plan du lundi, et le dimanche celle qui
                 # tient compte des réponses du bilan du jour (ce que lundi affichera)
@@ -731,6 +743,9 @@ def coach_race_page(request: Request, race_id: int):
         co = coach_live.Coach(cfg, conn, today, dem, True)
         data = co.data
         predictions = coach.predictions(conn, race_id)
+        quantities = settings.get(conn, "fuel")
+        sent = watch.sent(conn).get(race["race_date"])
+        outlook = forecast.race_weather(conn, race, ZoneInfo(cfg.timezone))
     finally:
         conn.close()
     race["route"] = tracked._route_label(cfg, race)
@@ -751,7 +766,61 @@ def coach_race_page(request: Request, race_id: int):
         gain = f"&gain={round(race['gain_m'])}" if race.get("gain_m") else ""
         estimator_url = f"/estimateur?distance={race['distance_m'] / 1000:g}{gain}"
     return render(request, "coach_course.html", "/coach", race=race, splits=splits,
-                  target_s=choices[0][1] if choices else None, choices=choices, estimator_url=estimator_url)
+                  target_s=choices[0][1] if choices else None, choices=choices, estimator_url=estimator_url,
+                  fuel=race_plan.fuel(splits["legs"], quantities) if splits else [], quantities=quantities,
+                  sent=sent, outlook=outlook, hot_c=round(forecast.HOT_C))
+
+
+@router.post("/coach/ravitaillement")
+def coach_fuel(request: Request, raw: RawBody):
+    """Quantités par heure du coureur (glucides, eau, eau par forte chaleur) ; null : non renseignée."""
+    if (error := _session_error(request)):
+        return error
+    conn = db.connect(request.app.state.config.db_path)
+    try:
+        settings.update(conn, "fuel", json.loads(raw))
+    except (ValueError, AttributeError, TypeError) as e:
+        return JSONResponse({"detail": str(e) or "Quantités invalides."}, status_code=400)
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
+@router.post("/coach/courses/{race_id}/montre")
+def coach_race_watch(request: Request, race_id: int, raw: RawBody):
+    """Plan de course dans le calendrier Garmin, le jour de la course, pour le temps visé (target_s) ;
+    remove : le retire."""
+    if (error := _session_error(request)):
+        return error
+    try:
+        body = json.loads(raw)
+        removing = body.get("remove") is True
+        target = None if removing else float(body["target_s"])
+        if target is not None and not 60 <= target <= 5 * 86400:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError, KeyError):
+        return JSONResponse({"detail": "Temps visé attendu."}, status_code=400)
+    cfg, today = request.app.state.config, _today(request)
+    dem = getattr(request.app.state, "dem", None)
+    conn = db.connect(cfg.db_path)
+    try:
+        race = coach.get(conn, race_id)
+        if race is None:
+            return JSONResponse({"detail": "Course inconnue."}, status_code=404)
+        day, payload = date.fromisoformat(race["race_date"]), None
+        if not removing:
+            if day < today:
+                return JSONResponse({"detail": "Cette course est passée."}, status_code=400)
+            splits = coach.race_splits(cfg, race, today, tracked.load_data(cfg, conn), dem)
+            if not splits:
+                return JSONResponse({"detail": "Passages indisponibles pour cette course."}, status_code=409)
+            outlook = forecast.race_weather(conn, race, ZoneInfo(cfg.timezone))
+            payload = race_plan.watch_plan(race["name"], splits["legs"], splits["base_s"], target,
+                                           settings.get(conn, "fuel"),
+                                           bool(outlook and outlook["temp"] >= forecast.HOT_C))
+        return _garmin_send(request, conn, day, {"label": race["name"]}, payload, removing)
+    finally:
+        conn.close()
 
 
 @router.post("/coach/choix")
@@ -788,6 +857,27 @@ def _garmin_message(exc) -> tuple[str, int]:
     return "Garmin n'a pas accepté la demande : réessaie plus tard.", 502
 
 
+def _garmin_send(request: Request, conn, day: date, session: dict | None, payload: dict | None,
+                 removing: bool):
+    """Envoi ou retrait dans Garmin, avec une réponse lisible en cas d'échec."""
+    account = request.app.state.garmin_account
+    try:
+        client = account.client()
+        if removing:
+            watch.remove(conn, client, day)
+        else:
+            watch.send(conn, client, day, session, payload)
+    except Exception as e:
+        log.exception("Envoi sur la montre : échec Garmin")
+        if garmin_account._is_auth_error(e):
+            account.record_error(e)
+        else:
+            account.invalidate()
+        message, status = _garmin_message(e)
+        return JSONResponse({"detail": message}, status_code=status)
+    return {"ok": True}
+
+
 @router.post("/coach/montre")
 def coach_watch(request: Request, raw: RawBody):
     """Envoie une séance de la semaine dans le calendrier Garmin (ou la renvoie si elle a changé),
@@ -800,7 +890,7 @@ def coach_watch(request: Request, raw: RawBody):
         removing = body.get("remove") is True
     except (ValueError, AttributeError, TypeError):
         return JSONResponse({"detail": "Date de séance attendue."}, status_code=400)
-    cfg, account, today = request.app.state.config, request.app.state.garmin_account, _today(request)
+    cfg, today = request.app.state.config, _today(request)
     conn = db.connect(cfg.db_path)
     try:
         session = None
@@ -815,23 +905,9 @@ def coach_watch(request: Request, raw: RawBody):
             if not session:
                 return JSONResponse({"detail": "Aucune séance à envoyer ce jour-là : recharge la page."},
                                     status_code=404)
-        try:
-            client = account.client()
-            if removing:
-                watch.remove(conn, client, day)
-            else:
-                watch.send(conn, client, day, session)
-        except Exception as e:
-            log.exception("Séance sur la montre : échec Garmin")
-            if garmin_account._is_auth_error(e):
-                account.record_error(e)
-            else:
-                account.invalidate()
-            message, status = _garmin_message(e)
-            return JSONResponse({"detail": message}, status_code=status)
+        return _garmin_send(request, conn, day, session, None, removing)
     finally:
         conn.close()
-    return {"ok": True}
 
 
 @router.post("/coach/bilan/{monday_}")

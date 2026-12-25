@@ -48,6 +48,8 @@ DEFAULTS = {
     # notification du bilan du dimanche (ntfy, adresse dans le .env) : heure, et adresse publique
     # de l'application pour le lien de la notification (facultative)
     "notifications": {"review_enabled": True, "review_hour": 19, "public_url": None},
+    # ravitaillement en course : quantités par heure du coureur, saisies par lui (aucune par défaut)
+    "fuel": {"carbs_g_h": None, "water_ml_h": None, "water_hot_ml_h": None},
     # sauvegarde quotidienne, après la synchro du jour (dossier : BACKUP_DIR dans le .env)
     "backup": {"enabled": True},
 }
@@ -227,7 +229,23 @@ def _validate_backup(values: dict) -> dict:
     return dict(values)
 
 
-VALIDATORS = {"backup": _validate_backup, "notifications": _validate_notifications,
+FUEL_LIMITS = {"carbs_g_h": (1, 150), "water_ml_h": (50, 2000), "water_hot_ml_h": (50, 2000)}
+
+
+def _validate_fuel(values: dict) -> dict:
+    out = {}
+    for key, value in values.items():
+        if key not in FUEL_LIMITS:
+            raise ValueError(f"réglage inconnu : {key}")
+        lo, hi = FUEL_LIMITS[key]
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int | float)
+                                  or not lo <= value <= hi):
+            raise ValueError(f"Quantité par heure attendue entre {lo} et {hi}.")
+        out[key] = value
+    return out
+
+
+VALIDATORS = {"fuel": _validate_fuel, "backup": _validate_backup, "notifications": _validate_notifications,
               "garmin_sync": _validate_garmin_sync, "coach": _validate_coach,
               "elevation": _validate_elevation,
               "races": _validate_races, "estimator": _validate_estimator,

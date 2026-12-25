@@ -58,10 +58,44 @@
       </tbody>
     </table>
   </div>
+  {% if r.days_left >= 0 %}
+  <div class="coach-watch small" id="race-watch" data-url="/coach/courses/{{ r.id }}/montre">
+    <button class="btn-ghost" type="button" data-send>{{ "Mettre à jour sur la montre" if sent else "Envoyer ce plan sur la montre" }}</button>
+    {% if sent %}<button class="btn-ghost" type="button" data-remove>Retirer</button> <span class="state-good strong">Dans ton calendrier Garmin ✓</span>{% endif %}
+    {{ tip("Le parcours en " ~ splits.legs | length ~ " étapes, à la date de la course, pour le temps visé affiché au-dessus : chaque note donne le passage visé et l'allure, sans aucune alerte. Aux ravitos, appuie sur Lap en repartant : la montre se recale. Si tu changes le temps visé, renvoie le plan.") }}
+    <span class="muted" role="status"></span>
+  </div>
+  {% endif %}
   {% else %}
   <p class="muted">Passages indisponibles : l'estimateur ne peut pas conclure sur ce parcours.</p>
   {% endif %}
 </section>
+
+{% if splits %}
+<section class="card" id="ravitaillement">
+  <div class="card-head">
+    <h2>Ravitaillement {{ tip("Ce qu'il te faut entre deux ravitos, pour le temps visé au-dessus. Les quantités par heure sont les tiennes, celles que tu as testées à l'entraînement : l'application n'en propose pas, car elles varient beaucoup d'un coureur à l'autre. « Par forte chaleur » sert à partir de 20 °C.") }}</h2>
+  </div>
+  {% if outlook %}<p class="small">Prévision pour la matinée de la course : <b>{{ outlook.temp | string | replace("-", "−") }} °C</b>{% if outlook.rain_pct is not none %} · pluie {{ outlook.rain_pct }} %{% endif %}{% if outlook.wind is not none %} · vent {{ outlook.wind }} km/h{% endif %}{% if outlook.temp >= hot_c and quantities.water_hot_ml_h %} · quantité « forte chaleur » utilisée sur la montre{% endif %}. <a class="muted" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></p>{% endif %}
+  <form class="filters" id="fuel-form">
+    <label class="filter">Glucides (g/h) <input name="carbs_g_h" inputmode="numeric" size="4" value="{{ quantities.carbs_g_h | int if quantities.carbs_g_h else '' }}"></label>
+    <label class="filter">Eau (ml/h) <input name="water_ml_h" inputmode="numeric" size="5" value="{{ quantities.water_ml_h | int if quantities.water_ml_h else '' }}"></label>
+    <label class="filter">Eau par forte chaleur (ml/h) <input name="water_hot_ml_h" inputmode="numeric" size="5" value="{{ quantities.water_hot_ml_h | int if quantities.water_hot_ml_h else '' }}"></label>
+    <button class="btn-ghost" type="submit">Enregistrer</button>
+    <span class="small muted" role="status"></span>
+  </form>
+  {% if quantities.carbs_g_h or quantities.water_ml_h or quantities.water_hot_ml_h %}
+  <div class="table-wrap">
+    <table class="data" id="fuel-table" data-carbs="{{ quantities.carbs_g_h or '' }}" data-water="{{ quantities.water_ml_h or '' }}" data-hot="{{ quantities.water_hot_ml_h or '' }}">
+      <thead><tr><th>De</th><th>À</th><th>Temps</th><th>Glucides</th><th>Eau</th><th>Forte chaleur</th></tr></thead>
+      <tbody>{% for f in fuel %}
+        <tr data-seconds="{{ f.seconds }}"><td>{{ f.from }}</td><td class="strong">{{ f.to }}</td><td class="js-time"></td><td class="js-carbs"></td><td class="js-water"></td><td class="js-hot"></td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="small muted">Saisis tes quantités par heure pour savoir quoi emporter entre deux ravitos.</p>{% endif %}
+</section>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -84,6 +118,16 @@
       if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
       return NaN;
     };
+    let chosen = base;
+    const fuel = document.getElementById("fuel-table");
+    const applyFuel = (f) => fuel?.querySelectorAll("tbody tr").forEach((tr) => {
+      const s = Number(tr.dataset.seconds) * f;
+      const put = (cls, perHour, step, unit) => { const v = Math.round(Number(perHour) * s / 3600 / step) * step;
+        tr.querySelector(cls).textContent = perHour ? `${v} ${unit}` : "—"; };
+      tr.querySelector(".js-time").textContent = GFT.duration(s);
+      put(".js-carbs", fuel.dataset.carbs, 5, "g"); put(".js-water", fuel.dataset.water, 50, "ml");
+      put(".js-hot", fuel.dataset.hot, 50, "ml");
+    });
     const apply = (seconds) => {
       const f = seconds / base;
       document.querySelectorAll("tr[data-split]").forEach((tr) => {
@@ -94,6 +138,8 @@
         tr.querySelector(".js-passage").textContent = GFT.chrono(Number(tr.dataset.passage) * f);
       });
       document.getElementById("splits-pace").textContent = GFT.pace(seconds / distance * 1000);
+      chosen = seconds;
+      applyFuel(f);
     };
     const buttons = form.querySelectorAll("[data-target]");
     const pick = (seconds, btn) => {
@@ -113,6 +159,37 @@
       apply(s);
     });
     form.addEventListener("submit", (ev) => ev.preventDefault());
+    apply(buttons.length ? Number(buttons[0].dataset.target) : base);
+
+    const post = async (url, body, status, buttons = []) => {
+      buttons.forEach((b) => { b.disabled = true; });
+      status.textContent = "Envoi…";
+      try {
+        const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                                     body: JSON.stringify(body) });
+        if (r.ok) { location.reload(); return; }
+        status.textContent = (await r.json().catch(() => ({}))).detail || "Envoi impossible.";
+      } catch (e) { status.textContent = "Envoi impossible : vérifie ta connexion."; }
+      buttons.forEach((b) => { b.disabled = false; });
+    };
+    const watch = document.getElementById("race-watch");
+    if (watch) {
+      const st = watch.querySelector("[role=status]"), all = watch.querySelectorAll("button");
+      watch.querySelector("[data-send]").addEventListener("click", () => post(watch.dataset.url, { target_s: chosen }, st, all));
+      watch.querySelector("[data-remove]")?.addEventListener("click", () => post(watch.dataset.url, { remove: true }, st, all));
+    }
+    const ff = document.getElementById("fuel-form");
+    ff?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const body = {};
+      const st = ff.querySelector("[role=status]");
+      for (const i of ff.querySelectorAll("input")) {
+        const v = i.value.trim().replace(",", ".");
+        body[i.name] = v ? Number(v) : null;
+        if (Number.isNaN(body[i.name])) { st.textContent = "Nombres attendus, par exemple 60."; return; }
+      }
+      post("/coach/ravitaillement", body, st);
+    });
   })();
 </script>
 {% endblock %}

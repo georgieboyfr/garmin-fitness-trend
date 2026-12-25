@@ -21,7 +21,7 @@ from statistics import median
 
 import numpy as np
 
-from . import coach_plan, gpx_store, grade, tracked, trail
+from . import coach_plan, gpx_store, grade, race_plan, tracked, trail
 from .stats import FLAT_MAX_GAIN_PER_KM as HILLY_GAIN_PER_KM
 
 COACH_VERSION = 1
@@ -449,7 +449,8 @@ def race_splits(cfg, race: dict, today: date, data: dict, dem=None) -> dict | No
         chart = result["chart"]
         rows = km_splits(chart["km"], chart["time"], result["distance_m"], chart["altitude"])
         return {"kind": "gpx", "distance_m": result["distance_m"], "gain_m": result["gain_m"],
-                "base_s": rows[-1]["passage_s"], "kms": rows, "aid": chart.get("aid") or []}
+                "base_s": rows[-1]["passage_s"], "kms": rows, "aid": chart.get("aid") or [],
+                "legs": race_plan.trail_legs(result["segments"], result["aid_stations"])}
     if not race.get("distance_m"):
         return None
     est = proposed_target(cfg, race, today, data, {"road": 1.0, "trail": 1.0}, dem)
@@ -457,7 +458,8 @@ def race_splits(cfg, race: dict, today: date, data: dict, dem=None) -> dict | No
         return None
     rows = km_splits([0.0, race["distance_m"] / 1000], [0.0, est["realistic_s"]], race["distance_m"])
     return {"kind": "road", "distance_m": race["distance_m"], "gain_m": race.get("gain_m") or 0,
-            "base_s": est["realistic_s"], "kms": rows, "aid": []}
+            "base_s": est["realistic_s"], "kms": rows, "aid": [],
+            "legs": race_plan.road_legs(race["distance_m"], est["realistic_s"])}
 
 
 # ---------- temps prévu le jour J (étape 5) ----------

@@ -38,6 +38,14 @@
 {% endif %}
 {% endmacro %}
 
+{# Météo du créneau habituel et créneau plus favorable (forecast.slot) #}
+{% macro slot_text(w) %}<b>{{ w.temp | string | replace("-", "−") }} °C</b>{% if w.rain_pct is not none and w.rain_pct >= 20 %}, pluie {{ w.rain_pct }} %{% endif %}{% if w.wind is not none and w.wind >= 20 %}, vent {{ w.wind }} km/h{% endif %}{% endmacro %}
+{% macro slot_line(x) %}
+{% if x.slot %}{% set w = x.slot %}
+<div class="small coach-slot">Vers {{ w.usual.hour }} h, ton heure habituelle : {{ slot_text(w.usual) }}.{% if w.better %} <span class="state-good strong">Mieux vers {{ w.better.hour }} h</span> : {{ slot_text(w.better) }}.{% endif %}{% if w.effort %} Il fera chaud : vise l'effort plutôt que l'allure.{% endif %} {{ tip("Prévision Open-Meteo pour le lieu d'où tu pars le plus souvent, aux heures où tu cours d'habitude. Un autre créneau n'est proposé que s'il est nettement plus favorable (chaleur, pluie, vent). Le plan ne change pas.") }}</div>
+{% endif %}
+{% endmacro %}
+
 {# Séance envoyée dans le calendrier Garmin, à la demande (watch.annotate) #}
 {% macro watch_line(x) %}
 {% if x.watch %}

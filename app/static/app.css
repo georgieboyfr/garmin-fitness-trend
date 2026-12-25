@@ -660,6 +660,10 @@ details.tracked-add > summary { cursor: pointer; font-weight: 600; margin: 12px 
 .coach-day-session + .coach-day-session { margin-top: 6px; }
 .coach-day-session.status-past > b { text-decoration: line-through; color: var(--muted); font-weight: 400; }
 .weather { margin: 4px 0; }
+.explain { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border-left: 4px solid var(--border); }
+.explain.tone-good { border-left-color: var(--up); }
+.explain.tone-warn { border-left-color: var(--accent); }
+.coach-slot { margin: 4px 0; }
 .coach-watch { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
 .coach-done { margin-top: 2px; }
 .coach-key { margin: 0 0 8px; }
