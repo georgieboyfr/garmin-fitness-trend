@@ -1,5 +1,5 @@
 {% from "_estimateur.html" import tip, chrono_text with context %}
-{% from "_coach_macros.html" import session_body, choice_line, done_line, strength_text, session_pills, race_day, period_line, next_week_card, bilan_card, maintenance_card, recalculated_note with context %}
+{% from "_coach_macros.html" import session_body, choice_line, watch_line, done_line, strength_text, session_pills, race_day, period_line, next_week_card, bilan_card, maintenance_card, recalculated_note with context %}
 {% if maintenance %}{{ maintenance_card(maintenance) }}{% endif %}
 {% if bilan %}{{ bilan_card(bilan) }}{% endif %}
 {% if week %}
@@ -17,7 +17,7 @@
   <section class="coach-today{% if t and t.status == 'faite' %} is-done{% endif %}" id="aujourdhui">
     <h3>Aujourd'hui{% if t %} : {{ t.label }}{% if t.minutes %} · {{ t.minutes }} min{% endif %}{% if t.load and not t.done %} <span class="muted small">· charge ≈ {{ t.load }}</span>{% endif %}{{ session_pills(t) }}{% if t.status == "faite" %} <span class="state-good strong">· faite ✓</span>{% endif %}{% else %} : repos{% endif %}</h3>
     <p class="small">{{ w.today_why }}</p>
-    {% if t %}{% if t.done %}{{ done_line(t.done, false, t) }}{% else %}{{ session_body(t, false) }}{{ choice_line(t) }}{% endif %}{% endif %}
+    {% if t %}{% if t.done %}{{ done_line(t.done, false, t) }}{% else %}{{ session_body(t, false) }}{{ watch_line(t) }}{{ choice_line(t) }}{% endif %}{% endif %}
     {% if w.today_weekday in w.strength_days %}<p class="small muted">Et 15 à 20 min de renforcement aujourd'hui.</p>{% endif %}
   </section>
 
@@ -58,7 +58,7 @@
           <b>{{ x.label }}</b>{% if x.minutes %} · {{ x.minutes }} min{% endif %}{% if x.load and not x.done %} <span class="muted small">· charge ≈ {{ x.load }}</span>{% endif %}{{ session_pills(x) }}
           {% if x.status == "faite" %}<span class="state-good strong"> · faite ✓</span>{% elif x.status == "passée" %}<span class="muted small"> · pas faite, pas de rattrapage</span>{% endif %}
           {% if x.done %}{{ done_line(x.done, false, x) }}{% if x.note %}<div class="small muted">{{ x.note[:1] | upper }}{{ x.note[1:] }}.</div>{% endif %}
-          {% elif x.status != "passée" %}{{ session_body(x, false) }}{{ choice_line(x) }}{% endif %}
+          {% elif x.status != "passée" %}{{ session_body(x, false) }}{% if not d.is_today %}{{ watch_line(x) }}{% endif %}{{ choice_line(x) }}{% endif %}
         </div>
         {% endfor %}
         {% for e in d.extra %}{{ done_line(e, true) }}{% endfor %}

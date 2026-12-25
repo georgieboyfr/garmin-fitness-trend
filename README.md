@@ -81,6 +81,8 @@ Course à pied uniquement (route, trail, tapis) : les autres sports sont ignoré
     réajustement de la semaine suivante, notification ntfy ; temps prévu le jour J avec la
     fitness projetée, objectif à revoir si l'écart dure 3 semaines ; programme du jour en
     tête, avec son rôle.
+  - **Séances sur la montre** (v1.6) : un bouton envoie la séance dans le calendrier Garmin Connect,
+    étape par étape, sans alerte d'allure ni de FC ; elle se met à jour ou se retire de la même façon.
   - Plan qui suit ce que tu fais (v1.5) : après 2 semaines peu courues, il se reconstruit seul
     (reprise en endurance, puis phases recalculées) et te prévient ; il s'adapte au nombre de
     sorties que tu tiens vraiment ; semaine allégée seulement après de vraies semaines de
@@ -201,7 +203,7 @@ Seul l'export le plus récent compte ; un fichier déjà traité n'est pas relu.
 | 2. Statistiques | Pages Volume, Sorties, Performance, Forme, Courses ; fiche de sortie ; détection des courses | Terminée (v0.2) |
 | 3. Estimateur | Temps de course estimé depuis un GPX ou une distance et la forme actuelle (route : Riegel, références ajustées par la FC ; trail : modèle allure-pente personnel par tronçon, fatigue, arrêts), validé sur les courses passées, courses suivies semaine après semaine | Terminée (v0.3, compléments en v0.4 : confiance, limites à 95 %, repères de la page Forme) |
 | 4. Coach | Plan d'entraînement adaptatif autour des courses prévues (ou maintien de forme), séances détectées, bilan du dimanche, réajustement | Terminée (v1.0) |
-| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre, séance de remplacement avec compatibilité, coach conversationnel (LLM), météo, sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
+| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, coach conversationnel (LLM), météo, sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
 
 Le détail et les décisions prises sont dans le cahier des charges,
 [`Stats running — idées pertinentes.md`](Stats%20running%20—%20idées%20pertinentes.md) ;
@@ -254,6 +256,9 @@ construit l'image pour amd64 et arm64 et la publie sur
   (allures et intervalles face aux cibles) ; il se réajuste le lundi, pas en cours de semaine.
 - Le coach ne remplace pas une séance par une autre saisie à la main, et il ne parle pas
   (pas de LLM) : ce sont des extensions prévues.
+- Séances sur la montre : l'envoi passe par l'API non officielle de Garmin Connect ; seules les séances
+  de la semaine en cours s'envoient, une par une. Celles déjà faites restent dans ta bibliothèque
+  Garmin tant que tu ne les y supprimes pas.
 - Survol 3D : il faut une connexion Internet (tuiles IGN, OSM et relief AWS Terrarium, d'une
   résolution d'environ 30 m : crêtes fines adoucies) et une carte graphique pour qu'il soit
   fluide (WebGL 2 ; rendu allégé sinon).

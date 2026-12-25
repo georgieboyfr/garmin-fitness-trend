@@ -4,6 +4,12 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+### Ajouté
+- Coach, « Cette semaine » : bouton « Envoyer sur la montre » sur chaque séance à venir. Elle arrive dans le calendrier Garmin Connect avec ses étapes (échauffement, répétitions en temps ou en distance, récupérations, retour au calme), sans alerte d'allure ni de FC ; la cible est écrite dans la note de l'étape.
+- Séance changée depuis l'envoi : « Mettre à jour sur la montre » remplace l'ancienne, sans doublon. « Retirer » l'enlève de Garmin. Tes autres entraînements Garmin ne sont jamais touchés.
+
+Migration de base : version 21 (table des séances envoyées).
+
 ## [1.5.1] - 2026-12-25
 
 Correction du survol 3D. Pas de migration de base.

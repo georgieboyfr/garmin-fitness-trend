@@ -132,6 +132,9 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
   - [x] v1.5.0 (23 décembre 2026) : le plan du coach suit ce qui est fait (remarque de Greg : plan figé ; reconstruction automatique avec avertissement, son choix), comparaison avec et sans plan refaite, contenu des séances audité face à la littérature ; publiée avec l'accord de Greg ; reste, par Greg, la mise à jour du Synology et la validation des seuils (section 10 du brief)
     - `app/coach_follow.py` : semaines réellement courues, décrochage, allégée méritée, rythme réel, messages. Rien n'est stocké : tout se relit dans les sorties et les bilans figés.
   - [x] v1.5.1 (25 décembre 2026) : correction du survol 3D (signalé par Greg : pincer pour dézoomer pendant la lecture plantait l'onglet ; plan de vol invalide en vue libre) ; reste, par Greg, la mise à jour du Synology et la vérification sur le téléphone
+  - [ ] v1.6.0 : séances du coach envoyées sur la montre (idée 2, choix de Greg du 25 décembre 2026 : bouton par séance, aucune alerte) ; codé et testé avec un faux compte Garmin ; reste la publication, puis l'essai par Greg avec son vrai compte et sa montre
+    - `app/watch.py` : conversion d'une séance en entraînement Garmin (texte des étapes contrôlé par leur durée), envoi, mise à jour, retrait ; table `watch_workouts` (migration 21).
+  - [ ] v1.7.0 : météo des sorties (idée 6, choix de Greg du 25 décembre 2026, section 10 du brief : Open-Meteo, position arrondie, afficher puis mesurer l'effet de la chaleur, calculs inchangés)
 
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 

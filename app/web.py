@@ -6,6 +6,7 @@ pas d'appel d'API supplémentaire, et rien à mettre en cache côté navigateur.
 """
 import hashlib
 import json
+import logging
 import math
 import time
 from datetime import UTC, date, datetime, timedelta
@@ -29,6 +30,7 @@ from . import (
     db,
     detail,
     estimator,
+    garmin_account,
     gpx_store,
     hr_speed,
     metrics,
@@ -41,9 +43,12 @@ from . import (
     tracked,
     trail,
     vma_tests,
+    watch,
 )
 from .auth import SESSION_COOKIE
 from .track_parser import parse_route
+
+log = logging.getLogger("web")
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
@@ -651,7 +656,7 @@ def coach_page(request: Request, vue: str = ""):
             if frozen and frozen["weeks"]:
                 if plan and plan["weeks"] and plan["weeks"][0]["monday"] == frozen["weeks"][0]["monday"]:
                     plan["weeks"][0] = frozen["weeks"][0]
-                week = co.week_view(monday_, frozen)
+                week = watch.annotate(co.week_view(monday_, frozen), watch.sent(conn))
                 monotony = coach_plan.monotony(co.data["acts"], today, frozen["weeks"][0], frozen["rates"])
                 # aperçu de la semaine suivante : celle du plan du lundi, et le dimanche celle qui
                 # tient compte des réponses du bilan du jour (ce que lundi affichera)
@@ -754,6 +759,64 @@ def coach_choice(request: Request, raw: RawBody):
     conn = db.connect(request.app.state.config.db_path)
     try:
         coach.save_choice(conn, day, label)
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
+def _garmin_message(exc) -> tuple[str, int]:
+    """Erreur Garmin en une phrase utile, et le code HTTP de la réponse."""
+    name = exc.__class__.__name__
+    if isinstance(exc, garmin_account.GarminNotConnected):
+        return "Compte Garmin non connecté : connecte-le depuis l'admin.", 409
+    if garmin_account._is_auth_error(exc):
+        return "Garmin demande de te reconnecter : passe par l'admin.", 409
+    if "TooManyRequests" in name:
+        return "Garmin limite les demandes : réessaie dans quelques minutes.", 429
+    return "Garmin n'a pas accepté la demande : réessaie plus tard.", 502
+
+
+@router.post("/coach/montre")
+def coach_watch(request: Request, raw: RawBody):
+    """Envoie une séance de la semaine dans le calendrier Garmin (ou la renvoie si elle a changé),
+    ou la retire (remove). Toujours à la demande : rien ne part tout seul (choix de Greg)."""
+    if (error := _session_error(request)):
+        return error
+    try:
+        body = json.loads(raw)
+        day = date.fromisoformat(body.get("date") or "")
+        removing = body.get("remove") is True
+    except (ValueError, AttributeError, TypeError):
+        return JSONResponse({"detail": "Date de séance attendue."}, status_code=400)
+    cfg, account, today = request.app.state.config, request.app.state.garmin_account, _today(request)
+    conn = db.connect(cfg.db_path)
+    try:
+        session = None
+        if not removing:
+            synced = not settings.get(conn, "garmin_sync")["enabled"] or scheduler.synced_today(conn, today)
+            co = coach_live.Coach(cfg, conn, today, getattr(request.app.state, "dem", None), synced)
+            week = co.week_view(coach_plan.monday(today))
+            if week:
+                watch.annotate(week, watch.sent(conn))
+                session = next((s for s in week["sessions"]
+                                if s["date"] == day.isoformat() and s.get("watch")), None)
+            if not session:
+                return JSONResponse({"detail": "Aucune séance à envoyer ce jour-là : recharge la page."},
+                                    status_code=404)
+        try:
+            client = account.client()
+            if removing:
+                watch.remove(conn, client, day)
+            else:
+                watch.send(conn, client, day, session)
+        except Exception as e:
+            log.exception("Séance sur la montre : échec Garmin")
+            if garmin_account._is_auth_error(e):
+                account.record_error(e)
+            else:
+                account.invalidate()
+            message, status = _garmin_message(e)
+            return JSONResponse({"detail": message}, status_code=status)
     finally:
         conn.close()
     return {"ok": True}

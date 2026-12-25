@@ -166,6 +166,23 @@
          btn.parentElement.querySelector("[role=status]"), "semaine");
   }));
 
+  // séance dans le calendrier Garmin : envoyée, mise à jour ou retirée, puis page rechargée
+  document.querySelectorAll("[data-watch]").forEach((btn) => btn.addEventListener("click", async () => {
+    const line = btn.parentElement, status = line.querySelector("[role=status]");
+    const buttons = line.querySelectorAll("button");
+    const remove = btn.dataset.remove === "1";
+    buttons.forEach((b) => { b.disabled = true; });
+    status.textContent = remove ? "Retrait…" : "Envoi à Garmin…";
+    try {
+      const r = await fetch("/coach/montre", { method: "POST", headers: { "Content-Type": "application/json" },
+                                               body: JSON.stringify({ date: btn.dataset.watch, remove }) });
+      if (r.ok) { location.reload(); return; }
+      const j = await r.json().catch(() => ({}));
+      status.textContent = j.detail || "Envoi impossible.";
+    } catch (e) { status.textContent = "Envoi impossible : vérifie ta connexion."; }
+    buttons.forEach((b) => { b.disabled = false; });
+  }));
+
   // habitudes gardées
   const habits = document.querySelector("form.coach-habits");
   if (habits) habits.addEventListener("submit", (ev) => {

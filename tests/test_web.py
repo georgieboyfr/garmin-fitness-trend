@@ -476,3 +476,32 @@ def test_unreadable_body_is_refused(client, config):
         assert client.post(path, content=b"{").status_code == 400, path
     assert coach.get(conn, race_id)["target_s"] == 2700        # l'objectif n'est pas effacé
     conn.close()
+
+
+def test_coach_sends_a_session_to_the_watch(client, config, monkeypatch):
+    from datetime import date
+
+    from app import coach, settings, watch, web
+    from tests.test_watch import Garmin
+    monkeypatch.setattr(web, "_today", lambda request: date(2026, 11, 9))           # un lundi
+    conn = db.connect(config.db_path)
+    coach.create(conn, {"name": "Semi du lac", "race_date": "2027-02-14", "priority": "A", "gpx_id": None,
+                        "distance_m": 21100.0, "gain_m": 0.0, "target_s": 6300.0})
+    days = [{"weekday": d, "status": "oui" if d in (1, 3, 5) else "non", "max_min": 60} for d in range(7)]
+    settings.update(conn, "coach", {"availability": days})
+    assert client.post("/coach/montre", json={"date": "2026-11-10"}).status_code == 401
+    login(client)
+    r = client.get("/coach")
+    assert 'data-watch="2026-11-10"' in r.text and "Envoyer sur la montre" in r.text
+    assert client.post("/coach/montre", json={"date": "mardi"}).status_code == 400
+    assert client.post("/coach/montre", json={"date": "2026-11-11"}).status_code == 404   # jour de repos
+    r = client.post("/coach/montre", json={"date": "2026-11-10"})                  # compte non connecté
+    assert r.status_code == 409 and "connecte-le" in r.json()["detail"]
+    garmin = Garmin()
+    monkeypatch.setattr(client.app.state.garmin_account, "client", lambda: garmin)
+    assert client.post("/coach/montre", json={"date": "2026-11-10"}).status_code == 200
+    assert len(garmin.workouts) == 1 and "2026-11-10" in watch.sent(conn)
+    assert "Dans ton calendrier Garmin" in client.get("/coach").text
+    assert client.post("/coach/montre", json={"date": "2026-11-10", "remove": True}).status_code == 200
+    assert not garmin.workouts and watch.sent(conn) == {}
+    conn.close()
