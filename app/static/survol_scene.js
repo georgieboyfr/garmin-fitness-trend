@@ -189,6 +189,8 @@ export function zoomFor(d, height, lat) {
 
 /** Tuiles vues par une caméra : [z, x, y], les plus proches d'abord. */
 export function tilesFor(cam, { frame, ground, width, height, tileSize, maxzoom, floor = false }) {
+  // caméra invalide : aucune comparaison n'arrêterait le découpage, qui remplirait la mémoire
+  if (![cam.x, cam.y, cam.z, cam.d, cam.b, cam.p].every(Number.isFinite)) return [];
   const eye = eyeOf(cam), lat = frame.toLngLat(cam.x, cam.y)[1];
   const base = zoomFor(cam.d, height, lat) + Math.log2(512 / tileSize);
   const sb = Math.sin(cam.b * RAD), cb = Math.cos(cam.b * RAD), sp = Math.sin(cam.p * RAD), cp = Math.cos(cam.p * RAD);

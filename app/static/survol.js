@@ -198,6 +198,7 @@
     let rate = 0;                // 0 à 1 : départ et arrivée progressifs, ralenti si une tuile manque
     let speedIdx = 1;
     let view = "follow";
+    let guided = "follow";       // dernière vue de suivi : la vue libre garde son plan de vol
     let zoomOffset = 0;
     let mode = "overview";       // overview (vue d'ensemble), follow (suivi), free (à la main)
     let base = inFrance ? "photo" : "osm";
@@ -223,12 +224,12 @@
     let plan = null, planKey = "", needs = {}, loadedUpTo = -1;
     function flight() {
       const duration = baseDuration / SPEEDS[speedIdx];
-      const key = `${view}/${speedIdx}/${zoomOffset}`;
+      const key = `${guided}/${speedIdx}/${zoomOffset}`;
       if (plan && key === planKey) return plan;
       // plus le survol va vite, plus la caméra prend de la hauteur : un écran défile en 4,5 s au moins,
       // le mouvement reste lisible et les tuiles ont le temps d'arriver
       const metres = (n - 1) * T.step_m;
-      const v = VIEWS[view] || VIEWS.follow;
+      const v = VIEWS[guided];
       const screen = clamp(metres / duration * 4.5, 480, 6000);
       const distance = clamp(screen * 1.3 * v.far * 2 ** -zoomOffset, 250, 16000);
       const frac = plan ? tau / plan.duration : 0;
@@ -564,7 +565,7 @@
 
     function setView(v) {
       if (v === "free") { toFree(); return; }
-      view = v;
+      view = guided = v;
       host.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === v)));
       if (playing || mode !== "overview") follow(1.8);
     }

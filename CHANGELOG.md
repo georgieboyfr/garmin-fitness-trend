@@ -4,6 +4,13 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.5.1] - 2026-12-25
+
+Correction du survol 3D. Pas de migration de base.
+
+### Corrigé
+- Survol 3D : pincer pour zoomer ou dézoomer pendant la lecture (ou choisir la vue « Libre ») figeait puis faisait planter l'onglet du navigateur. Le plan de vol était recalculé avec une caméra invalide, et la recherche des tuiles à précharger ne s'arrêtait plus.
+
 ## [1.5.0] - 2026-12-23
 
 Le plan du coach suit ce que tu fais vraiment, et le dit ; contenu des séances revu d'après la littérature. Pas de migration de base.

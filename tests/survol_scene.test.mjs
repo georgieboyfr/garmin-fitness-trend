@@ -87,3 +87,12 @@ test("cache de tuiles : une seule requête par tuile, échec signalé sans bloca
   await assert.rejects(c.load("photo/9/1/1"));
   assert.ok(c.settled("photo/9/1/1"));
 });
+
+test("caméra invalide : aucune tuile, sans boucle sans fin", () => {
+  let calls = 0;
+  const ground = () => { if (++calls > 1e5) throw new Error("découpage sans fin"); return 100; };
+  const opts = { frame: s.localFrame(6, 45), ground, width: 390, height: 480, tileSize: 256, maxzoom: 18 };
+  const cam = { x: 0, y: 0, z: 100, d: 900, b: 0, p: 60, s: 0.2 };
+  assert.ok(s.tilesFor(cam, opts).length > 0);
+  for (const k of ["x", "y", "z", "d", "b", "p"]) assert.deepEqual(s.tilesFor({ ...cam, [k]: NaN }, opts), []);
+});
