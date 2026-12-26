@@ -139,7 +139,7 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
     - `app/weather.py` : demande arrondie, moyenne sur la sortie, lots du planificateur (`WeatherJob`), effet de la chaleur (`heat_points`, `heat_effect`) ; table `activity_weather` (migration 22).
   - [x] v1.7.0 (25 décembre 2026) : huit améliorations proposées et acceptées en bloc par Greg (détail en section 10 du brief) ; reste, par Greg, le tag, la mise à jour du Synology, les essais réels (montre, prévisions) et la validation des seuils
     - `app/race_plan.py` (étapes d'une course, ravitaillement), `app/forecast.py` (prévisions, créneaux), `app/explain.py` (phrase d'une sortie), `app/endurance.py`, `app/stride.py`, `app/coach_reliability.py` ; classe CSS `detail-only` pour les blocs du mode détaillé.
-  - [ ] Deux graphiques (26 décembre 2026, choix de Greg), non publiés : FC à la même vitesse par année (page Forme) et préparations de course comparées (page Courses) ; reste la publication et la validation des seuils (section 10 du brief)
+  - [x] v1.8.0 (26 décembre 2026) : deux graphiques choisis par Greg, FC à la même vitesse par année (page Forme) et préparations de course comparées (page Courses) ; reste, par Greg, le tag, la mise à jour du Synology et la validation des seuils (section 10 du brief)
     - `app/progress.py` : `hr_curves`, `hr_change`, `preparations` ; tout se calcule à l'affichage, rien n'est stocké.
 
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.

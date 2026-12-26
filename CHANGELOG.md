@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.8.0] - 2026-12-26
+
+Deux graphiques pour suivre tes progrès. Base inchangée (version 23), rien à recalculer.
+
 ### Ajouté
 - Page Forme : « Ta FC à la même vitesse », une courbe par année et l'écart avec l'année précédente aux vitesses communes. Sorties à 20 °C ou plus écartées quand la météo est connue.
 - Page Courses : « Tes préparations comparées », la charge des 12 semaines avant chaque course confirmée, avec son résultat, et ta préparation en cours vers la prochaine.
