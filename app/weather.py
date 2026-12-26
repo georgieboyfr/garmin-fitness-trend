@@ -9,7 +9,8 @@ position arrondie peut tomber dans la vallée d'à côté) et le jour. Jamais la
 Effet de la chaleur (fonctions pures) : l'écart de FC de chaque sortie à celle attendue à sa vitesse
 (hr_speed, relation des 90 jours précédents) est rapproché de sa chaleur par rapport à celle de ces
 mêmes 90 jours. Comparer à une période récente retire l'essentiel des progrès et l'acclimatation déjà
-acquise. Rien n'est corrigé ailleurs : forme du jour, EF et estimateur ne changent pas (choix de Greg).
+acquise. Seul le graphique de la FC à la même vitesse (progress) en est corrigé : forme du jour, EF et
+estimateur ne changent pas (choix de Greg).
 """
 import json
 import logging

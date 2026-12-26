@@ -212,7 +212,7 @@ def forme(request: Request):
         latest_vma = vma_tests.latest(vma_tests.all_vmas(acts, efforts, conn, training), today)
         heat = _heat(request, conn, today)
         long_runs, cadence = queries.long_runs_and_stride(conn)
-        curves = progress.hr_curves(weather.runs_with_weather(conn))
+        curves = progress.hr_curves(weather.runs_with_weather(conn), progress.heat_correction(heat["effect"]))
     finally:
         conn.close()
     return render(request, "forme.html", "/forme", data=stats.forme(acts, today, lthr),

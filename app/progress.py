@@ -3,9 +3,10 @@ Progrès du coureur (fonctions pures) : sa FC à la même vitesse d'une année �
 course comparées.
 
 FC selon la vitesse : les minutes stables de chaque sortie (hr_speed.steady_blocks, vitesse ajustée à la
-pente), par année et par tranche de vitesse. Les sorties d'au moins 20 °C, quand la météo est connue, sont
-écartées : la chaleur ferait passer un été pour une baisse de forme. L'écart entre deux années ne compare
-que les vitesses courues les deux années.
+pente), par année et par tranche de vitesse. La chaleur ferait passer un été pour une baisse de forme : si
+son effet est mesuré chez ce coureur (weather.heat_effect), il est retiré de la FC de chaque sortie ; sinon,
+les sorties d'au moins 25 °C sont écartées. Une sortie sans météo connue est gardée telle quelle. L'écart
+entre deux années ne compare que les vitesses courues les deux années.
 
 Préparations : la charge des 12 semaines avant chaque course confirmée, comptées à rebours depuis la
 veille de la course, avec son résultat (allure comparée aux sorties habituelles) ; et celle en cours vers
@@ -16,28 +17,37 @@ from datetime import date, timedelta
 from math import log
 from statistics import median
 
-from .weather import WARM_C
+from .weather import heat
 
 SPEED_STEP = 0.2  # m/s
 MIN_BLOCKS = 20  # minutes stables par point
 MIN_RUNS = 4  # sorties différentes par point
 MIN_COMMON = 2  # vitesses communes pour comparer deux années
 SAME_BPM = 1.5  # en dessous : pareil
+TOO_WARM_C = 25.0  # écartées si l'effet de la chaleur n'est pas mesuré
 
 PREP_WEEKS = 12
 SHOWN = 3  # préparations affichées au départ, en plus de celle en cours
 
 
-def hr_curves(runs: list[dict]) -> list[dict]:
-    """runs : weather.runs_with_weather. Pour chaque année : FC médiane par tranche de vitesse."""
+def heat_correction(effect: dict) -> float | None:
+    """Battements à retirer par degré de chaleur, si l'effet est net chez ce coureur (weather.heat_effect)."""
+    return effect["per_10c"] / 10 if effect["status"] == "measured" else None
+
+
+def hr_curves(runs: list[dict], bpm_per_degree: float | None = None) -> list[dict]:
+    """runs : weather.runs_with_weather. Pour chaque année : FC médiane par tranche de vitesse, ramenée
+    à un temps frais avec bpm_per_degree (heat_correction)."""
     cells: dict[int, dict[int, dict]] = {}
     for r in runs:
-        if r["temp"] is not None and r["temp"] >= WARM_C:
+        known = r["temp"] is not None
+        if known and bpm_per_degree is None and r["temp"] >= TOO_WARM_C:
             continue
+        extra = heat(r["temp"]) * bpm_per_degree if known and bpm_per_degree else 0.0
         year = cells.setdefault(int(r["start"][:4]), {})
         for v, hr in r["blocks"]:
             c = year.setdefault(round(v / SPEED_STEP), {"hr": [], "runs": set()})
-            c["hr"].append(hr)
+            c["hr"].append(hr - extra)
             c["runs"].add(r["id"])
     out = []
     for y in sorted(cells):

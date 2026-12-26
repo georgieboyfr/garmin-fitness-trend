@@ -36,9 +36,25 @@ def test_only_common_speeds_are_compared():
     assert progress.hr_change(apart) is None
 
 
-def test_warm_runs_and_thin_data_are_left_out():
-    runs = year_runs(2026) + [{**r, "id": r["id"] + 50} for r in year_runs(2026, shift=12, temp=27.0)]
-    assert progress.hr_curves(runs) == progress.hr_curves(year_runs(2026))
+def test_heat_is_removed_from_heart_rate_when_measured():
+    """Un été chaud, à +0,6 bpm par degré au-dessus de 15 °C, n'est pas une baisse de forme."""
+    runs = year_runs(2025, temp=10.0) + year_runs(2026, shift=0.6 * 12, temp=27.0)
+    slope = progress.heat_correction({"status": "measured", "per_10c": 6.0})
+    assert progress.hr_change(progress.hr_curves(runs, slope))["bpm"] == pytest.approx(0, abs=0.1)
+    cool = year_runs(2026, temp=10.0)
+    assert progress.hr_curves(cool, slope) == progress.hr_curves(cool)       # rien à retirer au frais
+    assert progress.hr_curves(year_runs(2026), slope) == progress.hr_curves(cool)      # météo inconnue
+
+
+def test_hot_runs_are_left_out_when_the_effect_is_not_measured():
+    for status in ("few", "none"):
+        assert progress.heat_correction({"status": status, "per_10c": 2.0}) is None
+    hot = [{**r, "id": r["id"] + 50} for r in year_runs(2026, shift=12, temp=25.0)]
+    assert progress.hr_curves(year_runs(2026) + hot) == progress.hr_curves(year_runs(2026))
+    assert progress.hr_curves(year_runs(2026, temp=24.0)) == progress.hr_curves(year_runs(2026))
+
+
+def test_thin_data_is_left_out():
     assert progress.hr_curves(year_runs(2026, n=3)) == [] and progress.hr_change([]) is None
 
 

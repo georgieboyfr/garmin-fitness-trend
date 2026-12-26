@@ -168,13 +168,14 @@
 {% macro one(v) %}{{ ('%.1f' % v) | replace('.', ',') | replace('-', '−') }}{% endmacro %}
 <section class="card" id="progres">
   <div class="card-head">
-    <h2>Ta FC à la même vitesse {{ tip("Pour chaque année, ta FC médiane selon ta vitesse, sur les minutes à allure stable de tes sorties. La vitesse est ajustée à la pente. Une courbe plus basse : tu cours aussi vite avec moins d'effort. Les sorties à 20 °C ou plus sont écartées quand la météo est connue. Une année en cours peut encore bouger, et un changement de montre ou de capteur cardio peut aussi décaler une courbe.") }}</h2>
+    <h2>Ta FC à la même vitesse {{ tip("Pour chaque année, ta FC médiane selon ta vitesse, sur les minutes à allure stable de tes sorties. La vitesse est ajustée à la pente. Une courbe plus basse : tu cours aussi vite avec moins d'effort. La chaleur est prise en compte quand la météo de la sortie est connue ; la correction est une moyenne, elle ignore l'humidité et ton acclimatation. Une année en cours peut encore bouger, et un changement de montre ou de capteur cardio peut aussi décaler une courbe.") }}</h2>
   </div>
   {% if hr_change %}{% set c = hr_change %}
   <p>En {{ c.year }}, {% if c.verdict == "better" %}<b style="color: var(--up)">{{ one(c.bpm | abs) }} bpm de moins</b> qu'en {{ c.before }} aux mêmes vitesses : tu cours aussi vite avec moins d'effort.{% elif c.verdict == "worse" %}<b>{{ one(c.bpm | abs) }} bpm de plus</b> qu'en {{ c.before }} aux mêmes vitesses.{% else %}<b>FC presque pareille</b> qu'en {{ c.before }} aux mêmes vitesses ({{ "+" if c.bpm > 0 }}{{ one(c.bpm) }} bpm).{% endif %}</p>
   {% elif hr_curves %}<p class="muted small">Il faut deux années avec des vitesses communes pour mesurer un progrès.</p>
   {% else %}<p class="muted small">Pas encore assez de sorties avec FC à allure stable.</p>{% endif %}
-  {% if hr_curves %}<div class="chart" id="chart-hr-speed" role="img" aria-label="FC selon la vitesse, une courbe par année"></div>{% endif %}
+  {% if hr_curves %}<p class="small muted">{% if heat.effect.status == "measured" %}Chaleur corrigée : {{ one(heat.effect.per_10c) }} bpm retirés pour 10 °C au-dessus de {{ heat.base | int }} °C, l'effet mesuré sur tes sorties.{% else %}Sorties à 25 °C ou plus écartées : l'effet de la chaleur n'est pas encore assez net sur tes sorties pour le corriger.{% endif %}</p>
+  <div class="chart" id="chart-hr-speed" role="img" aria-label="FC selon la vitesse, une courbe par année"></div>{% endif %}
 </section>
 
 <section class="card" id="duree">
