@@ -531,3 +531,38 @@ def test_race_plan_is_sent_to_the_watch(client, config, monkeypatch):
     assert r.status_code == 200 and "Dans ton calendrier Garmin" in r.text and "Ravitaillement" in r.text
     assert client.post(url, json={"remove": True}).status_code == 200 and watch.sent(conn) == {}
     conn.close()
+
+
+def test_preparations_with_gpx_race(client, config):
+    from datetime import date, timedelta
+
+    from tests.test_trail import gpx, line
+
+    login(client)
+    today = date.today()
+    conn = db.connect(config.db_path)
+    with conn:
+        for k in range(200):
+            day = today - timedelta(days=200 - k)
+            conn.execute(
+                "INSERT INTO activities (id, start_time_utc, start_time_local, activity_type, garmin_name,"
+                " distance_m, duration_s, fit_status, first_seen_at, updated_at)"
+                " VALUES (?, ?, ?, 'running', ?, 10000, 3000, 'stored', ?, ?)",
+                (500 + k, f"{day}T08:00:00Z", f"{day}T09:00:00", "Footing", NOW, NOW))
+            conn.execute("INSERT INTO activity_metrics (activity_id, version, params, hrss, computed_at)"
+                         " VALUES (?, 7, '{}', 40, ?)", (500 + k, NOW))
+        conn.execute("INSERT INTO races (activity_id, status, decided_at)"
+                     " VALUES (650, 'confirmed', ?)", (NOW,))
+    config.gpx_dir.mkdir(parents=True, exist_ok=True)
+    (config.gpx_dir / "0123456789abcdef.gpx").write_bytes(gpx(line(10, lambda x: 100.0)))
+    coach.create(conn, {"name": "Trail visé", "race_date": (today + timedelta(days=30)).isoformat(),
+                        "priority": "A", "gpx_id": "0123456789abcdef", "distance_m": None, "gain_m": 0.0,
+                        "target_s": None})
+    conn.close()
+    page = client.get("/courses")
+    assert page.status_code == 200 and "Tes préparations comparées" in page.text
+    preps = json.loads(page.text.split('id="preps-data">')[1].split("</script>")[0])
+    assert preps["races"][0]["weeks"] == [280] * 12
+    assert preps["current"]["name"] == "Trail visé"
+    assert preps["current"]["distance_km"] == pytest.approx(10, abs=0.1)
+    assert client.get("/forme").status_code == 200

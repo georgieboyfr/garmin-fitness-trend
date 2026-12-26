@@ -16,6 +16,30 @@
 {% endif %}
 
 {% if data.races %}
+{% if preps.races %}
+<section class="card" id="preparations">
+  <div class="card-head">
+    <h2>Tes préparations comparées {{ tip("La charge d'entraînement de chacune des 12 semaines avant tes courses, alignées sur le jour J : la semaine −1 finit la veille. Au départ, ta préparation en cours et les courses qui ressemblent le plus à la prochaine (distance et D+) ; touche un nom dans la légende pour en ajouter ou en retirer une. La charge ne dit pas tout : sommeil, météo et contenu des séances comptent aussi, et quelques courses ne suffisent pas pour en tirer une règle.") }}</h2>
+  </div>
+  {% if preps.starts_in %}<p class="small muted">Ta prochaine course est encore loin : sa préparation s'affichera dans {{ preps.starts_in }} semaine{{ "s" if preps.starts_in > 1 }}.</p>{% endif %}
+  <div class="chart" id="chart-preps" role="img" aria-label="Charge des 12 semaines avant chaque course"></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th class="col-name">Course</th><th>Vs habituel</th><th>Charge / sem.</th><th>Plus grosse sem.</th><th>Km / sem.</th><th>Plus longue</th></tr></thead>
+      <tbody>
+        {% for p in ([preps.current] if preps.current else []) + preps.races %}
+        <tr{% if p.current %} class="strong"{% endif %}>
+          <td class="col-name"><span class="prep-dot" aria-hidden="true"></span><a href="{{ '/coach/courses/' ~ p.race_id if p.current else '/sorties/' ~ p.id }}">{{ p.name }}</a>{% if p.best %} <span title="Meilleure allure comparée à ton habitude">★</span>{% endif %}<br><span class="small muted">{% if p.current %}en cours{% else %}<span data-short-date="{{ p.date }}"></span>{% endif %}</span></td>
+          <td>{% if p.current %}—{% elif p.result_pct is not none %}{{ ('%+.0f' % p.result_pct) | replace('-', '−') }} %{% else %}—{% endif %}</td>
+          <td>{{ p.load_week }}</td><td>{{ p.peak_week }}</td><td>{{ p.km_week | round | int }}</td>
+          <td {% if p.longest_s %}data-chrono="{{ p.longest_s }}"{% endif %}></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 <section class="card detail-only">
   <div class="card-head">
     <h2>Forme et performance {{ tip("Chaque point est une course : en abscisse ta forme le jour J (fitness − fatigue), en ordonnée ton allure comparée à tes sorties habituelles de même terrain et de distance comparable. Les courses les plus réussies sont en haut ; regarde dans quelle plage de forme elles se trouvent.") }}</h2>
@@ -58,10 +82,40 @@
 {% endif %}
 
 <script type="application/json" id="page-data">{{ data.races | tojson }}</script>
+<script type="application/json" id="preps-data">{{ preps | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}
 <script>
+  (() => {
+    const P = JSON.parse(document.getElementById("preps-data").textContent);
+    if (!P.races.length) return;
+    // deux courses du même nom : l'année les distingue
+    const label = (p) => `${p.name.slice(0, 24)} ${p.date.slice(0, 4)}${p.best ? " ★" : ""}`;
+    const rows = [...(P.current ? [{ ...P.current, shown: true }] : []), ...P.races];
+    const names = rows.map((p, i) => { const n = p.current ? `${p.name.slice(0, 24)} (en cours)` : label(p);
+      return rows.slice(0, i).some((q) => !q.current && label(q) === n) ? `${n} · ${p.date.slice(5)}` : n; });
+    const dots = document.querySelectorAll("#preparations .prep-dot");
+    const colorOf = (t, i) => rows[i].current ? t.accent : t.series[1 + (i - (P.current ? 1 : 0)) % 7];
+    GFT.chart("chart-preps", (t) => { dots.forEach((d, i) => { d.style.background = colorOf(t, i); }); return {
+      grid: { left: 8, right: 16, top: 40, bottom: 28, containLabel: true },
+      legend: { type: "scroll", top: 0, left: 0, textStyle: { color: t.muted },
+        selected: Object.fromEntries(rows.map((p, i) => [names[i], p.shown])) },
+      tooltip: { trigger: "axis", ...t.tooltip, formatter: (ps) => {
+        const box = document.createElement("div");
+        const line = (text) => { const d = document.createElement("div"); d.textContent = text; box.append(d); };
+        const k = 12 - ps[0].dataIndex;
+        line(k === 1 ? "Dernière semaine avant la course" : `${k} semaines avant la course`);
+        ps.filter((p) => p.value != null).forEach((p) => line(`${p.seriesName} : charge ${GFT.num(p.value)}`));
+        return box.innerHTML; } },
+      xAxis: { type: "category", data: Array.from({ length: 12 }, (_, i) => `−${12 - i}`), name: "semaines avant la course",
+        nameLocation: "middle", nameGap: 26, nameTextStyle: { color: t.muted }, ...t.axis },
+      yAxis: { type: "value", ...t.axis },
+      series: rows.map((p, i) => { const color = colorOf(t, i);
+        return { name: names[i], type: "line", symbolSize: 6, data: p.weeks, z: p.current ? 5 : 2,
+          lineStyle: { width: p.current ? 3.5 : 1.8, color }, itemStyle: { color } }; }),
+    }; });
+  })();
   (() => {
     const races = JSON.parse(document.getElementById("page-data").textContent)
       .filter((r) => r.form != null && r.faster_than_usual_pct != null);

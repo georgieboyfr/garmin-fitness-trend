@@ -135,7 +135,7 @@
     <h2>Pic de fitness par année {{ tip("La plus haute fitness atteinte chaque année, et sa date : le niveau de charge maximal que tu as tenu.") }}</h2>
     <div class="chart chart-small" id="chart-peaks" role="img" aria-label="Pic de fitness de chaque année"></div>
   </article>
-  <article class="card">
+  <article class="card detail-only">
     <h2>Temps par zone de FC {{ tip("Répartition du temps de course par zone de fréquence cardiaque, calées sur la LTHR. En 80/20, environ 80 % du temps est en zones 1 et 2 (endurance fondamentale) ; si tout se fait en zone 3, c'est du « tempo » permanent.") }}</h2>
     <div class="chart chart-small" id="chart-zones" role="img" aria-label="Répartition du temps par zone de FC, par année"></div>
     <p class="small muted">{% for z in zone_labels %}{{ z.label }}{{ " · " if not loop.last }}{% endfor %}</p>
@@ -166,6 +166,17 @@
 </section>
 
 {% macro one(v) %}{{ ('%.1f' % v) | replace('.', ',') | replace('-', '−') }}{% endmacro %}
+<section class="card" id="progres">
+  <div class="card-head">
+    <h2>Ta FC à la même vitesse {{ tip("Pour chaque année, ta FC médiane selon ta vitesse, sur les minutes à allure stable de tes sorties. La vitesse est ajustée à la pente. Une courbe plus basse : tu cours aussi vite avec moins d'effort. Les sorties à 20 °C ou plus sont écartées quand la météo est connue. Une année en cours peut encore bouger, et un changement de montre ou de capteur cardio peut aussi décaler une courbe.") }}</h2>
+  </div>
+  {% if hr_change %}{% set c = hr_change %}
+  <p>En {{ c.year }}, {% if c.verdict == "better" %}<b style="color: var(--up)">{{ one(c.bpm | abs) }} bpm de moins</b> qu'en {{ c.before }} aux mêmes vitesses : tu cours aussi vite avec moins d'effort.{% elif c.verdict == "worse" %}<b>{{ one(c.bpm | abs) }} bpm de plus</b> qu'en {{ c.before }} aux mêmes vitesses.{% else %}<b>FC presque pareille</b> qu'en {{ c.before }} aux mêmes vitesses ({{ "+" if c.bpm > 0 }}{{ one(c.bpm) }} bpm).{% endif %}</p>
+  {% elif hr_curves %}<p class="muted small">Il faut deux années avec des vitesses communes pour mesurer un progrès.</p>
+  {% else %}<p class="muted small">Pas encore assez de sorties avec FC à allure stable.</p>{% endif %}
+  {% if hr_curves %}<div class="chart" id="chart-hr-speed" role="img" aria-label="FC selon la vitesse, une courbe par année"></div>{% endif %}
+</section>
+
 <section class="card" id="duree">
   <div class="card-head">
     <h2>Tenue après 2 h {{ tip("Sur tes sorties d'au moins 2 h 30 en mouvement : ta vitesse après 2 h face à celle d'entre 30 min et 2 h, en vitesse ajustée à la pente (le relief est donc pris en compte, pas la technicité du terrain). Baisse d'efficacité : la même chose à FC égale. Plus c'est proche de zéro, mieux tu tiens. À comparer d'une année à l'autre, pas d'une sortie à l'autre : une sortie faite exprès en accélérant donne une baisse négative.") }}</h2>
@@ -209,7 +220,7 @@
   <p class="small muted">Météo : <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0), moyennée sur chaque sortie.</p>
 </section>
 
-<script type="application/json" id="page-data">{{ {"heat": heat.points, "endurance": endurance.points, "stride": stride.by_pace if stride else [], "series": data.series, "peaks": data.peaks, "ef_points": data.ef_points, "ef_monthly": data.ef_monthly, "ef_trend": data.ef_trend, "decoupling": data.decoupling, "zones": data.zones, "zone_labels": zone_labels} | tojson }}</script>
+<script type="application/json" id="page-data">{{ {"hr_curves": hr_curves, "heat": heat.points, "endurance": endurance.points, "stride": stride.by_pace if stride else [], "series": data.series, "peaks": data.peaks, "ef_points": data.ef_points, "ef_monthly": data.ef_monthly, "ef_trend": data.ef_trend, "decoupling": data.decoupling, "zones": data.zones, "zone_labels": zone_labels} | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}

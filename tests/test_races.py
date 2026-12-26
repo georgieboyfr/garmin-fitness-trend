@@ -89,4 +89,4 @@ def test_overview_and_page_empty(conn, config):
     o = courses.overview(config, conn)
     assert o["pending"] == [] and o["settings"]["threshold"] == 5
     assert o["settings"]["keywords"] == races.DEFAULT_KEYWORDS and not o["settings"]["custom_keywords"]
-    assert courses.race_page(config, conn, date(2026, 11, 3)) == {"races": []}
+    assert courses.race_page(config, conn, date(2026, 11, 3))["races"] == []

@@ -695,3 +695,4 @@ details.tracked-add > summary { cursor: pointer; font-weight: 600; margin: 12px 
 .pill.verdict-ambitious { border: 1px solid var(--warn); color: var(--text); }
 .pill.verdict-realistic { border: 1px solid var(--up); color: var(--text); }
 .pill.verdict-cautious { background: var(--accent-soft); color: var(--accent); }
+.prep-dot { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; }

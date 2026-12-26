@@ -4,6 +4,13 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+### Ajouté
+- Page Forme : « Ta FC à la même vitesse », une courbe par année et l'écart avec l'année précédente aux vitesses communes. Sorties à 20 °C ou plus écartées quand la météo est connue.
+- Page Courses : « Tes préparations comparées », la charge des 12 semaines avant chaque course confirmée, avec son résultat, et ta préparation en cours vers la prochaine.
+
+### Modifié
+- Page Forme : « Temps par zone de FC » passe dans l'affichage détaillé.
+
 ## [1.7.0] - 2026-12-25
 
 Mieux utiliser ce que l'application sait déjà. Migration de base : version 23 (une version plus ancienne ne peut plus lire la base, sauf à restaurer une sauvegarde). Les métriques de toutes les sorties sont recalculées à la première synchro (sans rien redemander à Garmin).

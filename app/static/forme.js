@@ -136,6 +136,29 @@
   }));
   openOnClick(decChart, D.decoupling);
 
+  // ---------- FC à la même vitesse, une courbe par année ----------
+  if (D.hr_curves.length) {
+    const speeds = [...new Set(D.hr_curves.flatMap((c) => c.points.map((p) => p.speed)))].sort((a, b) => a - b);
+    const last = D.hr_curves.length - 1;
+    const paceOf = (v) => GFT.pace(1000 / v).replace(" /km", "");
+    GFT.chart("chart-hr-speed", (t) => ({
+      grid: { left: 8, right: 16, top: 40, bottom: 28, containLabel: true },
+      legend: { type: "scroll", top: 0, left: 0, textStyle: { color: t.muted },
+        selected: Object.fromEntries(D.hr_curves.map((c, i) => [String(c.year), i > last - 4])) },
+      tooltip: { trigger: "axis", ...t.tooltip, formatter: (ps) => `<b>${paceOf(speeds[ps[0].dataIndex])} /km</b><br>`
+        + ps.filter((p) => p.value != null).map((p) => `${p.marker} ${p.seriesName} : <b>${GFT.num(p.value)} bpm</b>`).join("<br>") },
+      xAxis: { type: "category", data: speeds.map(paceOf), name: "allure ajustée à la pente, de plus en plus vite →",
+        nameLocation: "middle", nameGap: 26, nameTextStyle: { color: t.muted }, ...t.axis },
+      yAxis: { type: "value", scale: true, ...t.axis, axisLabel: { ...t.axis.axisLabel, formatter: "{value} bpm" } },
+      series: D.hr_curves.map((c, i) => {
+        const at = Object.fromEntries(c.points.map((p) => [p.speed, p.hr]));
+        return { name: String(c.year), type: "line", symbolSize: 6, z: i === last ? 5 : 2,
+          data: speeds.map((v) => at[v] ?? null),
+          lineStyle: { width: i === last ? 3 : 1.8, color: t.year(c.year) }, itemStyle: { color: t.year(c.year) } };
+      }),
+    }));
+  }
+
   // ---------- tenue après 2 h ----------
   const endChart = GFT.chart("chart-endurance", (t) => ({
     grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },

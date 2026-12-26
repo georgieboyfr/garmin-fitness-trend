@@ -56,8 +56,10 @@ affichage essentiel ou détaillé)
 - **Forme** : VMA, VO2max estimée, FC au seuil (en % de la FC max) et allure au seuil ;
   fitness, fatigue et forme (modèle de Banister) situées dans l'historique, temps par zone de
   FC, Efficiency Factor et découplage cardiaque, effet de la chaleur sur la FC,
-  tenue après 2 h, foulée (cadence).
-- **Courses** : détection automatique des courses, validation en un clic, forme le jour J.
+  tenue après 2 h, foulée (cadence),
+  FC à la même vitesse, année par année.
+- **Courses** : détection automatique des courses, validation en un clic, forme le jour J,
+  12 semaines de préparation de chaque course comparées à celle en cours.
 - **Estimateur** : temps de course « si je courais maintenant », avec une fourchette et un
   indice de confiance (élevée, moyenne, faible) qui en donne les raisons.
   - Route : formule de Riegel depuis une référence ramenée à ta forme du jour par l'évolution

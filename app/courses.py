@@ -131,4 +131,4 @@ def race_page(config, conn, today: date, acts=None) -> dict:
             "usual_pace_s_km": round(usual) if usual else None,
         })
     out.sort(key=lambda r: r["date"], reverse=True)
-    return {"races": out}
+    return {"races": out, "daily": daily}

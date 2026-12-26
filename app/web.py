@@ -40,6 +40,7 @@ from . import (
     metrics,
     metrics_job,
     physio,
+    progress,
     queries,
     race_plan,
     scheduler,
@@ -211,13 +212,15 @@ def forme(request: Request):
         latest_vma = vma_tests.latest(vma_tests.all_vmas(acts, efforts, conn, training), today)
         heat = _heat(request, conn, today)
         long_runs, cadence = queries.long_runs_and_stride(conn)
+        curves = progress.hr_curves(weather.runs_with_weather(conn))
     finally:
         conn.close()
     return render(request, "forme.html", "/forme", data=stats.forme(acts, today, lthr),
                   physio=physio.physiology(efforts, today, lthr_est, params["hr_max"], trend,
                                            latest_vma["kmh"] if latest_vma else None),
                   lthr_used=lthr, zone_labels=metrics.zone_labels(lthr, params["hr_max"]), heat=heat,
-                  endurance=endurance.by_year(long_runs),
+                  endurance=endurance.by_year(long_runs), hr_curves=curves,
+                  hr_change=progress.hr_change(curves),
                   stride=stride.analysis(cadence, (today - timedelta(days=365)).isoformat()))
 
 
@@ -304,9 +307,17 @@ def courses_page(request: Request):
         acts = courses.load_activities(conn)
         data = courses.race_page(cfg, conn, _today(request), acts)
         pending = courses.pending_count(cfg, conn, acts)
+        today = _today(request)
+        main = coach.calendar(coach.all_races(conn), today)["main"]
+        upcoming = None
+        if main:
+            facts = coach.race_facts(cfg, main, {"params": settings.get(conn, "elevation")})
+            upcoming = {"name": main["name"], "date": main["race_date"], "gain_m": facts["gain_m"],
+                        "distance_km": (facts["distance_m"] or 0) / 1000, "race_id": main["id"]}
+        preps = progress.preparations(data["races"], acts, data["daily"], today, upcoming)
     finally:
         conn.close()
-    return render(request, "courses.html", "/courses", data=data, pending=pending)
+    return render(request, "courses.html", "/courses", data=data, pending=pending, preps=preps)
 
 
 ESTIMATOR_COOKIE = "estimateur"
