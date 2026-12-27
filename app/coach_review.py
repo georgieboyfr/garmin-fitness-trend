@@ -109,6 +109,8 @@ def review(week: dict, plan: dict, end: dict, races: list[dict]) -> dict:
         else:
             status = {"faite": "faite", "passée": "pas faite cette fois"}.get(key["status"], "encore à faire")
             lines.append(f"Séance clé, {key['label']} : {status}.")
+            if key.get("targets"):
+                lines.append(f"{key['targets']['text'][:1].upper()}{key['targets']['text'][1:]}.")
     pending = [s for s in rows if s["status"] in ("aujourd'hui", "à venir")]
     if pending:
         lines.append(f"Bilan provisoire : {_plural(len(pending), 'séance')} encore à faire ou pas "

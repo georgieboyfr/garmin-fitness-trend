@@ -19,6 +19,25 @@
     else toggle.disabled = false;
   });
 
+  // ---------- FC écartée : garder l'originale, ou la nettoyer de nouveau ----------
+  const hrToggle = document.getElementById("hr-toggle");
+  hrToggle?.addEventListener("click", async () => {
+    const status = document.getElementById("hr-status");
+    hrToggle.disabled = true;
+    status.textContent = "Recalcul de la sortie…";
+    try {
+      const r = await fetch(`/admin/api/sorties/${hrToggle.dataset.id}/fc`, {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "admin-ui" },
+        body: JSON.stringify({ keep: hrToggle.dataset.keep === "1" }),
+      });
+      if (!r.ok) throw new Error();
+      location.reload();
+    } catch (e) {
+      status.textContent = "Échec, réessaie.";
+      hrToggle.disabled = false;
+    }
+  });
+
   // ---------- carte : Plan IGN (France), photos aériennes, OpenStreetMap ----------
   let hoverMarker = null;
   if (P.track.length && window.L) {

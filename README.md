@@ -27,6 +27,8 @@ Course à pied uniquement (route, trail, tapis) : les autres sports sont ignoré
   Factor, découplage cardiaque, meilleurs efforts en fenêtre glissante, VAM, VAP (allure
   ajustée à la pente, selon la courbe de la GAP de Strava calée sur la FC).
 
+- FC aberrante écartée avant les calculs (pics, capteur calé sur la cadence), FC d'origine
+  rétablie en un clic ; FC max, FC repos et LTHR datées (v1.9).
 - Météo de chaque sortie (température, humidité, vent), d'après [Open-Meteo](https://open-meteo.com/)
   (CC BY 4.0, usage non commercial) : seuls la position arrondie à environ 10 km, l'altitude moyenne
   arrondie et le jour sont envoyés ; `WEATHER=0` dans le `.env` pour s'en passer.
@@ -52,12 +54,13 @@ affichage essentiel ou détaillé)
   le relief (coureur toujours visible, sans à-coups dans les lacets), tuiles préchargées,
   profil cliquable, plein écran.
 - **Performance** : records route et trail sur 1 km à marathon (top 10, par année), courbe
-  allure-durée, VAM, meilleures montées par palier de D+.
+  allure-durée, VAM, meilleures montées par palier de D+, et tes montées récurrentes, suivies
+  même quand le reste de la boucle change (v1.9).
 - **Forme** : VMA, VO2max estimée, FC au seuil (en % de la FC max) et allure au seuil ;
   fitness, fatigue et forme (modèle de Banister) situées dans l'historique, temps par zone de
   FC, Efficiency Factor et découplage cardiaque, effet de la chaleur sur la FC,
   tenue après 2 h, foulée (cadence),
-  FC à la même vitesse, année par année (v1.8).
+  FC à la même vitesse, année par année (v1.8), charge des descentes (v1.9).
 - **Courses** : détection automatique des courses, validation en un clic, forme le jour J,
   12 semaines de préparation de chaque course comparées à celle en cours (v1.8).
 - **Estimateur** : temps de course « si je courais maintenant », avec une fourchette et un
@@ -93,6 +96,8 @@ affichage essentiel ou détaillé)
     étape par étape, sans alerte d'allure ni de FC ; elle se met à jour ou se retire de la même façon.
   - **Plan de course sur la montre** (v1.7) : le parcours en étapes avec les passages visés, ravitos
     compris, et le ravitaillement à emporter d'après tes propres quantités par heure.
+  - Séance faite face à ses cibles (v1.9) : nombre d'efforts, allure ou FC. Synchro Garmin en panne :
+    alerte ntfy, plan gardé et bilan en attente.
   - Météo de chaque séance à ton heure habituelle, créneau plus favorable proposé (v1.7) ; fiabilité
     du plan : fitness annoncée 4 semaines avant face à celle atteinte.
   - Plan qui suit ce que tu fais (v1.5) : après 2 semaines peu courues, il se reconstruit seul
@@ -215,7 +220,7 @@ Seul l'export le plus récent compte ; un fichier déjà traité n'est pas relu.
 | 2. Statistiques | Pages Volume, Sorties, Performance, Forme, Courses ; fiche de sortie ; détection des courses | Terminée (v0.2) |
 | 3. Estimateur | Temps de course estimé depuis un GPX ou une distance et la forme actuelle (route : Riegel, références ajustées par la FC ; trail : modèle allure-pente personnel par tronçon, fatigue, arrêts), validé sur les courses passées, courses suivies semaine après semaine | Terminée (v0.3, compléments en v0.4 : confiance, limites à 95 %, repères de la page Forme) |
 | 4. Coach | Plan d'entraînement adaptatif autour des courses prévues (ou maintien de forme), séances détectées, bilan du dimanche, réajustement | Terminée (v1.0) |
-| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), plan de course sur la montre, créneaux météo, explication des sorties, endurance et foulée (v1.7), FC à la même vitesse et préparations comparées (v1.8), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
+| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), plan de course sur la montre, créneaux météo, explication des sorties, endurance et foulée (v1.7), FC à la même vitesse et préparations comparées (v1.8), montées récurrentes, FC nettoyée, descentes et séances face à leurs cibles (v1.9), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
 
 Le détail et les décisions prises sont dans le cahier des charges,
 [`Stats running — idées pertinentes.md`](Stats%20running%20—%20idées%20pertinentes.md) ;
@@ -264,8 +269,13 @@ construit l'image pour amd64 et arm64 et la publie sur
 - Les repères du coach (hausse de charge, affûtage, récupération, détection des séances
   faites) viennent de la littérature et des choix de Greg ; ils n'ont pas encore été validés
   sur un plan suivi plusieurs semaines en réel.
-- Le coach regarde la charge et le nombre de sorties, pas encore si une séance a été réussie
-  (allures et intervalles face aux cibles) ; il se réajuste le lundi, pas en cours de semaine.
+- Le coach dit si une séance a atteint ses cibles, mais n'en tient pas compte dans le plan ; il se
+  réajuste le lundi, pas en cours de semaine. Sans séance programmée sur la montre, les efforts de
+  moins de 40 s et les séances de 1 ou 2 blocs ne se comparent pas.
+- FC aberrante : règles réglées sur des sorties simulées, pas encore sur de vraies erreurs de capteur.
+  Dans le doute, la FC est gardée : une FC calée sur la cadence du début à la fin n'est pas détectée.
+- Montées récurrentes : au moins 100 m de D+. Un arrêt en route compte dans le temps.
+- Descentes : D− compté en mètres, sans la technicité du terrain ni conversion en charge.
 - Le coach ne remplace pas une séance par une autre saisie à la main, et il ne parle pas
   (pas de LLM) : ce sont des extensions prévues.
 - Météo : valeurs de modèles à l'ombre, pour un lieu arrondi, pas une mesure sur place. L'effet de la

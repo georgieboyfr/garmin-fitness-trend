@@ -183,6 +183,34 @@ def decoupling(t, distance, hr) -> float | None:
     return float((ef1 - ef2) / ef1 * 100) if ef1 and ef2 else None
 
 
+BALANCE = 0.15                  # relief comparable entre les deux moitiés : facteur de pente à 15 % près
+
+
+def decoupling_gap(t, distance, eq_distance, hr) -> float | None:
+    """Découplage (%) sur la distance équivalente plat (VAP), pour les sorties vallonnées d'au moins 1 h.
+    None si une moitié monte nettement plus que l'autre : la courbe de pente est une moyenne, son
+    erreur passerait pour une dérive de la FC."""
+    t, d, e, h = (np.asarray(x, dtype=float) for x in (t, distance, eq_distance, hr))
+    ok = np.isfinite(d) & np.isfinite(e) & np.isfinite(h) & (h > 0)
+    if ok.sum() < 2:
+        return None
+    t, d, e, h = t[ok], d[ok], e[ok], h[ok]
+    dt, real, eq, mid = np.diff(t), np.diff(d), np.diff(e), (h[:-1] + h[1:]) / 2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        moving = (dt > 0) & (dt <= MAX_SEGMENT_S) & (real / dt >= MOVING_SPEED_MPS)
+    dt, real, eq, mid = dt[moving], real[moving], eq[moving], mid[moving]
+    if dt.sum() < DECOUPLING_MIN_S:
+        return None
+    first = np.cumsum(dt) <= dt.sum() / 2
+    if real[first].sum() <= 0 or real[~first].sum() <= 0:
+        return None
+    f1, f2 = eq[first].sum() / real[first].sum(), eq[~first].sum() / real[~first].sum()
+    if abs(f1 - f2) > BALANCE * min(f1, f2):
+        return None
+    ef1, ef2 = _ef(dt[first], eq[first], mid[first]), _ef(dt[~first], eq[~first], mid[~first])
+    return float((ef1 - ef2) / ef1 * 100) if ef1 and ef2 else None
+
+
 def terrain(has_gps: bool, distance_km: float, gain_m: float) -> str:
     if not has_gps:
         return "indoor"
@@ -191,17 +219,19 @@ def terrain(has_gps: bool, distance_km: float, gain_m: float) -> str:
     return "road"
 
 
-def activity_metrics(table, gain_m, hr_rest, hr_max, lthr, sex="m") -> dict:
-    """Toutes les métriques d'une sortie à partir de sa série (schéma fit_parser.SCHEMA)."""
+def activity_metrics(table, gain_m, hr_rest, hr_max, lthr, sex="m", cleaned=None) -> dict:
+    """Toutes les métriques d'une sortie à partir de sa série (schéma fit_parser.SCHEMA). cleaned : FC
+    nettoyée (hr_clean.clean) ; sans elle, la FC de la série telle quelle."""
     from .elevation import series_distance
 
     t = _seconds(table.column("timestamp").to_numpy(zero_copy_only=False))
-    hr = table.column("heart_rate").to_numpy(zero_copy_only=False).astype(float)
+    raw = table.column("heart_rate").to_numpy(zero_copy_only=False).astype(float)
+    hr, load_hr = (cleaned["hr"], cleaned["load_hr"]) if cleaned else (raw, raw)
     dist = series_distance(table)
     has_gps = table.column("lat").null_count < table.num_rows
     finite = dist[np.isfinite(dist)]
     distance_km = float(finite.max() - finite.min()) / 1000 if finite.size else 0.0
-    tr = trimp(t, hr, hr_rest, hr_max, sex)
+    tr = trimp(t, load_hr, hr_rest, hr_max, sex)
     has_hr = bool(np.isfinite(hr).any() and np.nanmax(hr) > 0)
     out = {
         "elapsed_s": float(t[-1]) if t.size else 0.0,
@@ -216,6 +246,7 @@ def activity_metrics(table, gain_m, hr_rest, hr_max, lthr, sex="m") -> dict:
         "ef": efficiency_factor(t, dist, hr) if has_hr else None,
         "decoupling_pct": decoupling(t, dist, hr) if has_hr else None,
     }
+    reliable = has_hr and not (cleaned or {}).get("unreliable")      # sinon, pas de record de FC
     for key, window in HR_WINDOWS_S.items():
-        out[key] = best_average_hr(t, hr, window) if has_hr else None
+        out[key] = best_average_hr(t, hr, window) if reliable else None
     return out

@@ -25,10 +25,12 @@ from . import (
     coach_review,
     coach_week,
     coach_workouts,
+    detail,
     estimator,
     metrics_job,
     physio,
     queries,
+    session_targets,
     settings,
     stats,
     sync_health,
@@ -67,6 +69,7 @@ class Coach:
                                              coach.habits_from_history(self.data["acts"], tracks, today))
         self.availability = coach.effective_availability(self.profile["availability"], self.inferred)
         self.unread = queries.unread_run_days(conn)
+        self.hr_kept = {r[0] for r in conn.execute("SELECT activity_id FROM hr_kept")}
         self.outage = sync_health.outage(conn, cfg.timezone)
         self._weeks: dict[str, dict | None] = {}
         self._today_plan: list | None = None
@@ -214,7 +217,14 @@ class Coach:
         if not plan or not plan["weeks"] or plan["weeks"][0]["monday"] != monday_.isoformat():
             return None
         upto = min(self.today, coach_review.sunday(monday_))
-        return coach_week.week_view(plan["weeks"][0], self.data["acts"], upto, self.data["confirmed"])
+        view = coach_week.week_view(plan["weeks"][0], self.data["acts"], upto, self.data["confirmed"])
+        acts = {a.get("id"): a for a in self.data["acts"]}
+        for s in view["sessions"]:
+            if s.get("done") and (a := acts.get(s["done"]["id"])):
+                kept = a.get("id") in self.hr_kept
+                found = detail.intervals_of(self.cfg, a, kept) if s.get("hard") else None
+                s["targets"] = session_targets.compare(s, found, a.get("avg_hr"))
+        return view
 
     def freshness(self, day: date) -> dict | None:
         """Fraîcheur au matin d'un jour (forme de la page Forme : fitness − fatigue de la veille),

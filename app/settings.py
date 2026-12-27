@@ -24,7 +24,9 @@ DEFAULTS = {
         "threshold": 5,                   # score à partir duquel une sortie est proposée
     },
     # paramètres physiologiques réglés dans l'admin ; None = valeur du .env
-    "physiology": {"hr_rest": None, "hr_max": None, "lthr": None, "sex": None},
+    "physiology": {"hr_rest": None, "hr_max": None, "lthr": None, "sex": None,
+                   # changements datés : anciennes valeurs, chacune jusqu'à sa date (metrics_job.history)
+                   "history": None},
     # correction des estimations, activée par Greg dans l'admin : facteur multiplié aux temps
     # estimés (0,96 = 4 % plus rapide), figé au moment de l'activation ; None = pas de correction
     "estimator": {"correction_road": None, "correction_trail": None},
@@ -72,6 +74,14 @@ def _validate_physiology(values: dict) -> dict:
         elif key == "sex":
             if value not in ("m", "f"):
                 raise ValueError("sex doit valoir m ou f")
+            out[key] = value
+        elif key == "history":
+            try:
+                for h in value:
+                    date.fromisoformat(h["until"])
+                    _validate_physiology({k: h[k] for k in PHYSIOLOGY_LIMITS})
+            except (TypeError, KeyError):
+                raise ValueError("changements datés illisibles") from None
             out[key] = value
         else:
             raise ValueError(f"réglage inconnu : {key}")

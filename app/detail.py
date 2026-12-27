@@ -4,20 +4,23 @@ temps par kilomètre, meilleurs efforts et comparaison avec les autres passages 
 """
 import json
 from datetime import timedelta
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
 
-from . import flyover, grade, hr_speed, intervals
+from . import flyover, grade, hr_speed, intervals, metrics_job
 from .bests import CLIMB_GAINS_M, DISTANCES_M, DURATIONS_S, clean_distance
 from .elevation import median_filter, resample, series_distance
 from .elevation_job import dem_profile_path
 from .metrics import _seconds
-from .series import read_series
+from .series import read_series, series_path
 from .stats import (
     DISTANCE_LABELS,
     DURATION_LABELS,
     decoupling_applies,
+    decoupling_gap_applies,
     ef_reference,
     pace_s_per_km,
     route_comparison,
@@ -57,14 +60,15 @@ def session_intervals(fit_path, terrain, t, distance, hr) -> dict | None:
     return {"origin": origin, "rows": rows, "summary": intervals.summary(rows)}
 
 
-def profiles(config, activity_id, source, fit_path=None, terrain=None) -> dict:
+def profiles(config, activity_id, source, fit_path=None, terrain=None, hr_kept=False) -> dict:
     table = read_series(config.series_dir, activity_id,
-                        ["timestamp", "distance_m", "lat", "lon", "altitude_m", "heart_rate"])
+                        ["timestamp", "distance_m", "lat", "lon", "altitude_m", "heart_rate", "cadence_rpm"])
     t = _seconds(table.column("timestamp").to_numpy(zero_copy_only=False))
     raw_d = series_distance(table)
     lat = table.column("lat").to_numpy(zero_copy_only=False).astype(float)
     lon = table.column("lon").to_numpy(zero_copy_only=False).astype(float)
-    hr = table.column("heart_rate").to_numpy(zero_copy_only=False).astype(float)
+    raw_hr = table.column("heart_rate").to_numpy(zero_copy_only=False).astype(float)
+    hr = metrics_job.cleaned_hr(table, hr_kept)["hr"]
     tc, dc = clean_distance(t, raw_d)
     if dc.size < 2 or dc[-1] - dc[0] < 50:
         return {"km": [], "track": [], "splits": []}
@@ -77,6 +81,10 @@ def profiles(config, activity_id, source, fit_path=None, terrain=None) -> dict:
 
     ok_hr = np.isfinite(hr) & (hr > 0) & np.isfinite(raw_d)
     hr_at = np.interp(grid, raw_d[ok_hr], hr[ok_hr]) if ok_hr.sum() > 1 else np.full(grid.size, np.nan)
+    dropped = np.isfinite(raw_hr) & (raw_hr > 0) & np.isfinite(raw_d) & ~np.isfinite(hr)
+    if dropped.any() and ok_hr.any():             # FC écartée : un trou dans la courbe, pas une droite
+        k = np.clip(np.searchsorted(np.maximum.accumulate(np.nan_to_num(raw_d)), grid), 0, raw_d.size - 1)
+        hr_at[dropped[k]] = np.nan
 
     half = PACE_WINDOW_M / 2
     t_hi = np.interp(np.minimum(grid + half, d_k[-1]), d_k, t_k)
@@ -180,6 +188,32 @@ def form_of_day(conn, a) -> dict:
     return {"result": result, "reason": None}
 
 
+def hr_quality(a, kept: bool) -> dict | None:
+    """FC écartée avant les calculs (hr_clean) : secondes calées sur la cadence, secondes de pics ; ou
+    FC d'origine gardée par le coureur. None si rien n'est à dire."""
+    lock, spike = a.get("hr_lock_s") or 0, a.get("hr_spike_s") or 0
+    if not (kept or lock or spike):
+        return None
+    return {"kept": kept, "lock_s": lock, "spike_s": spike, "unreliable": bool(a.get("hr_unreliable"))}
+
+
+@lru_cache(maxsize=128)
+def _intervals_of(trace: str, mtime: float, fit_path: str, terrain: str, kept: bool):
+    table = pq.read_table(trace, columns=["timestamp", "distance_m", "lat", "lon", "heart_rate",
+                                          "cadence_rpm"])
+    t = _seconds(table.column("timestamp").to_numpy(zero_copy_only=False))
+    return session_intervals(Path(fit_path), terrain, t, series_distance(table),
+                             metrics_job.cleaned_hr(table, kept)["hr"])
+
+
+def intervals_of(config, a, kept: bool = False) -> dict | None:
+    """Intervalles d'une sortie (session_intervals), gardés en mémoire ; None sans trace lue."""
+    if a.get("id") is None or not (path := series_path(config.series_dir, a["id"])).exists():
+        return None
+    return _intervals_of(str(path), path.stat().st_mtime, str(config.fit_dir / f"{a['id']}.fit"),
+                         a.get("terrain"), kept)
+
+
 def activity_detail(config, conn, activity_id: int, acts, efforts=None) -> dict | None:
     """acts : toutes les sorties de course (queries.running_activities), pour le parcours."""
     a = next((x for x in acts if x["id"] == activity_id), None)
@@ -194,6 +228,7 @@ def activity_detail(config, conn, activity_id: int, acts, efforts=None) -> dict 
     bests = conn.execute("SELECT kind, key, value, extra FROM activity_bests WHERE activity_id=?",
                          (activity_id,)).fetchall()
 
+    kept = metrics_job.original_hr_kept(conn, activity_id)
     cmp = route_comparison(acts).get(activity_id)
     passages = []
     if a.get("route_id") is not None:
@@ -227,6 +262,8 @@ def activity_detail(config, conn, activity_id: int, acts, efforts=None) -> dict 
         "ef": round(m["ef"], 2) if m and m["ef"] else None,
         "ef_ref": ef_reference(acts, a),
         "decoupling_pct": round(a["decoupling_pct"], 1) if decoupling_applies(a) else None,
+        "decoupling_gap_pct": round(a["decoupling_gap_pct"], 1) if decoupling_gap_applies(a) else None,
+        "hr_quality": hr_quality(a, kept),
         "hrss_per_h": round(a["hrss"] / (a["moving_duration_s"] / 3600))
         if a.get("hrss") is not None and a["moving_duration_s"] else None,
         "zones_s": zones,
@@ -246,7 +283,7 @@ def activity_detail(config, conn, activity_id: int, acts, efforts=None) -> dict 
         "route": cmp, "passages": passages,
         "profiles": profiles(config, activity_id, e["source"] if e else None,
                              config.fit_dir / f"{activity_id}.fit" if a["source"] == "garmin" else None,
-                             a.get("terrain"))
+                             a.get("terrain"), kept)
         if s and s["status"] == "ok" else {"km": [], "track": [], "splits": []},
     }
 

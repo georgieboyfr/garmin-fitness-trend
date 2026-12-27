@@ -255,6 +255,11 @@ def decoupling_applies(a) -> bool:
             and a["distance_km"] > 0 and a["gain_m"] / a["distance_km"] < FLAT_MAX_GAIN_PER_KM)
 
 
+def decoupling_gap_applies(a) -> bool:
+    """Découplage sur la VAP : sorties vallonnées ou trail, là où celui sur l'allure ne vaut rien."""
+    return a.get("decoupling_gap_pct") is not None and not decoupling_applies(a)
+
+
 def route_comparison(acts) -> dict[int, dict]:
     """Pour chaque sortie d'un parcours couru plusieurs fois : écart (temps en mouvement) à la
     moyenne des autres passages, rang et record du parcours."""
@@ -557,6 +562,9 @@ def forme(acts, today: date, lthr: float) -> dict:
                    "name": a["name"], "id": a.get("id"),
                    "hours": round((a["moving_duration_s"] or 0) / 3600, 1)}
                   for a in acts if decoupling_applies(a)]
+    decoupling_hills = [{"date": a["start"].date().isoformat(), "pct": round(a["decoupling_gap_pct"], 1),
+                         "hours": round((a["moving_duration_s"] or 0) / 3600, 2), "name": a["name"],
+                         "id": a["id"]} for a in acts if decoupling_gap_applies(a)]
 
     zones = {}
     for a in acts:
@@ -585,7 +593,7 @@ def forme(acts, today: date, lthr: float) -> dict:
         "ef_trend": {"all": linear_trend([(p["date"], p["ef"]) for p in ef_points]),
                      "12m": linear_trend([(p["date"], p["ef"]) for p in ef_points],
                                          same_day_last_year(today))},
-        "decoupling": decoupling,
+        "decoupling": decoupling, "decoupling_hills": decoupling_hills,
         "zones": zone_years,
         "lthr": lthr,
     }

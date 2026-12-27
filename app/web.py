@@ -21,6 +21,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import (
     __version__,
+    climbs_job,
     coach,
     coach_follow,
     coach_live,
@@ -29,6 +30,7 @@ from . import (
     coach_review,
     courses,
     db,
+    descent,
     detail,
     endurance,
     estimator,
@@ -179,13 +181,14 @@ def performance(request: Request, terrain: str = "road", year: str = ""):
     conn = db.connect(request.app.state.config.db_path)
     try:
         efforts = queries.best_efforts(conn)
+        climbs = climbs_job.load(conn)
     finally:
         conn.close()
     terrain = terrain if terrain in ("road", "trail") else "road"
     years = sorted({e["year"] for e in efforts}, reverse=True)
     year_value = int(year) if year.isdigit() and int(year) in years else None
     return render(request, "performance.html", "/performance",
-                  data=stats.performance(efforts, terrain, year_value), years=years)
+                  data=stats.performance(efforts, terrain, year_value), years=years, climbs=climbs)
 
 
 def _heat(request: Request, conn, today) -> dict:
@@ -221,6 +224,7 @@ def forme(request: Request):
                   lthr_used=lthr, zone_labels=metrics.zone_labels(lthr, params["hr_max"]), heat=heat,
                   endurance=endurance.by_year(long_runs), hr_curves=curves,
                   hr_change=progress.hr_change(curves),
+                  descents=descent.weekly(acts, today), descent_now=descent.recent(acts, today),
                   stride=stride.analysis(cadence, (today - timedelta(days=365)).isoformat()))
 
 
@@ -240,6 +244,7 @@ def sortie(request: Request, activity_id: int):
         try:
             data["race_status"] = queries.race_decisions(conn).get(activity_id)
             data["weather"] = weather.of_activity(conn, activity_id)
+            data["climbs"] = climbs_job.of_activity(climbs_job.load(conn), activity_id)
             form, heat = data["form_of_day"]["result"], None
             if form:
                 analysis = _heat(request, conn, _today(request))
@@ -258,7 +263,9 @@ def sortie(request: Request, activity_id: int):
             (path, label) for path, label, ready in PAGES if ready], active=""), status_code=404)
     conn = db.connect(cfg.db_path)
     try:
-        params = metrics_job.params_of(cfg, conn)
+        # zones du jour de la sortie : FC max et LTHR ont pu changer depuis
+        params = metrics_job.params_on(metrics_job.params_of(cfg, conn), metrics_job.history(conn),
+                                       data["start"][:10])
     finally:
         conn.close()
     return render(request, "sortie.html", "/sorties", data=data,
@@ -727,6 +734,7 @@ def coach_page(request: Request, vue: str = ""):
     return render(request, "coach.html", "/coach", calendar=cal, vue=vue,
                   availability=co.availability, plan=plan, week=week, bilan=bilan,
                   week_races=week_races, next_week=next_week, maintenance=maintenance,
+                  descent_now=descent.recent(co.data["acts"], today) if vue == "semaine" else None,
                   recalculated=recalculated, reliability=reliability, outage=co.outage,
                   suggestions=suggestions, monotony=monotony, library=library,
                   next_week_choices=coach_review.NEXT_WEEK, feeling_choices=coach_review.FEELINGS,
