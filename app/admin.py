@@ -24,6 +24,7 @@ from . import (
     metrics_job,
     settings,
     strava,
+    sync_health,
     tracked,
     vma_tests,
 )
@@ -159,6 +160,11 @@ def garmin_mfa_cancel(request: Request):
 def garmin_logout(request: Request):
     account = request.app.state.garmin_account
     account.logout()
+    conn = db.connect(request.app.state.config.db_path)
+    try:
+        sync_health.disconnected(conn)
+    finally:
+        conn.close()
     return account.status()
 
 

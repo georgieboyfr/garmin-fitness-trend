@@ -16,6 +16,9 @@ bilan de la semaine du coach part par ntfy (coach_notify.py), une fois par semai
 Chaque jour, la synchro passée, la base et les fichiers d'origine sont sauvegardés (backup.py) ; un
 échec est signalé par ntfy, s'il est configuré.
 
+Une synchro Garmin en panne (refus de connexion, ou plus de nouvel essai dans la journée) est
+signalée par ntfy ; prédictions et bilan attendent alors son retour (sync_health.py).
+
 La météo des sorties qui n'en ont pas encore est complétée par petits lots (weather.py).
 """
 import logging
@@ -23,7 +26,17 @@ import threading
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import coach_live, coach_notify, coach_plan, coach_reliability, db, settings, strava, tracked
+from . import (
+    coach_live,
+    coach_notify,
+    coach_plan,
+    coach_reliability,
+    db,
+    settings,
+    strava,
+    sync_health,
+    tracked,
+)
 
 log = logging.getLogger("scheduler")
 
@@ -128,12 +141,52 @@ class DailyScheduler:
                                        {"day": now.date().isoformat(), "failures": failures,
                                         "next": at.isoformat()})
                     log.info("Synchro Garmin en échec : nouvel essai à %s", at.strftime("%H:%M"))
+            if failed and pending_retry(conn, now.date()) is None:
+                self._alert_outage(conn, now.date())
             linked = tracked.link_races(self.config, conn, now.date())     # courses suivies courues
         finally:
             conn.close()
         if linked:
             log.info("Courses suivies : %d course(s) reliée(s) à leur sortie", linked)
+        if not failed:
+            self._send_waiting_review(now.date())
         return True
+
+    def _alert_outage(self, conn, today: date) -> bool:
+        """Prévient par ntfy que la synchro est en panne : une fois, puis un rappel par semaine."""
+        broken = sync_health.outage(conn, self.config.timezone)
+        if not broken or not self.config.ntfy_url or not sync_health.alert_due(conn, broken, today):
+            return False
+        title, text = sync_health.alert_message(broken, getattr(self.sync, "auth_failed", False))
+        base = settings.get(conn, "notifications")["public_url"]
+        try:
+            coach_notify.send(self.config, title, text, f"{base}/admin" if base else None, tags="warning")
+        except coach_notify.NotifyError as e:
+            log.warning("Panne de synchro non signalée : %s", e)
+            return False
+        sync_health.alerted(conn, broken, today)
+        return True
+
+    def _send_waiting_review(self, today: date) -> bool:
+        """Bilan du dimanche retenu par une panne : envoyé au retour de la synchro, sauf s'il a plus
+        d'une semaine."""
+        conn = db.connect(self.config.db_path)
+        try:
+            week = settings.get_state(conn, "coach_review_waiting")
+            if not week:
+                return False
+            settings.set_state(conn, "coach_review_waiting", None)
+            monday = date.fromisoformat(week)
+            if not self.config.ntfy_url or coach_plan.monday(today) - monday > timedelta(days=7):
+                return False
+            ctx = coach_live.Coach(self.config, conn, today, None, True)
+            return coach_notify.notify_review(self.config, ctx, monday + timedelta(days=6),
+                                              settings.get(conn, "notifications"))
+        except coach_notify.NotifyError as e:
+            log.warning("Bilan retenu, non envoyé : %s", e)
+            return False
+        finally:
+            conn.close()
 
     def _day_ready(self, conn, now) -> bool:
         """Heure de la synchro passée, et synchro du jour faite (ou aucune à attendre)."""
@@ -185,8 +238,8 @@ class DailyScheduler:
         try:
             if settings.get_state(conn, "tracked_last_week") == week or self.sync.running:
                 return 0
-            if not self._day_ready(conn, now):
-                return 0
+            if not self._day_ready(conn, now) or sync_health.outage(conn, self.config.timezone):
+                return 0        # sorties manquantes : la prédiction attend le retour de la synchro
             done = tracked.record(self.config, conn, now.date())
             # temps prévu le jour J des échéances du coach, avec la fitness projetée par le plan
             co = coach_live.Coach(self.config, conn, now.date(), None, True)
@@ -220,9 +273,13 @@ class DailyScheduler:
             try:
                 self.sync.run(kind="garmin-auto")
             except Exception:
-                pass  # déjà journalisée ; le bilan part avec les sorties déjà là
+                pass  # déjà journalisée ; le bilan attend le retour de la synchro
         conn = db.connect(self.config.db_path)
         try:
+            if sync_health.outage(conn, self.config.timezone):
+                settings.set_state(conn, "coach_review_waiting", week)
+                self._alert_outage(conn, now.date())
+                return False
             ctx = coach_live.Coach(self.config, conn, now.date(), None, True)
             return coach_notify.notify_review(self.config, ctx, now.date(), cfg)
         except coach_notify.NotifyError as e:

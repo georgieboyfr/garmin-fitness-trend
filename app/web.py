@@ -685,7 +685,7 @@ def coach_page(request: Request, vue: str = ""):
             if vue == "plan":
                 # le dimanche, la semaine suivante tient compte des réponses du bilan du jour
                 nxt = co.adjust_for(monday_ + timedelta(days=7)) if reviewed == monday_ else None
-                plan = co.plan_on(today, cal["main"], [co.adjust_for(monday_), nxt])
+                plan = co.held_plan(monday_) or co.plan_on(today, cal["main"], [co.adjust_for(monday_), nxt])
                 reliability = coach_reliability.review(
                     coach_reliability.stored(conn), estimator._daily_load(co.data["acts"]),
                     lambda d: tracked.fitness_on(co.data["acts"], d), today)
@@ -727,7 +727,7 @@ def coach_page(request: Request, vue: str = ""):
     return render(request, "coach.html", "/coach", calendar=cal, vue=vue,
                   availability=co.availability, plan=plan, week=week, bilan=bilan,
                   week_races=week_races, next_week=next_week, maintenance=maintenance,
-                  recalculated=recalculated, reliability=reliability,
+                  recalculated=recalculated, reliability=reliability, outage=co.outage,
                   suggestions=suggestions, monotony=monotony, library=library,
                   next_week_choices=coach_review.NEXT_WEEK, feeling_choices=coach_review.FEELINGS,
                   inferred=co.inferred, availability_saved=co.profile["availability"] is not None,
