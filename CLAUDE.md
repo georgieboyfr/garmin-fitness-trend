@@ -113,7 +113,7 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
 | 12 | Durée ou distance au choix dans les séances | Confort de lecture | Facile |
 | 13 | Coach conversationnel et saisie en langage naturel (ex-phase 4 bis, LLM OVHcloud AI Endpoints : accès et modèles à vérifier, section 9 du brief) | Le plus agréable à l'usage, mais le moteur de règles fait déjà le travail | Difficile (LLM, coûts, garde-fous, rien appliqué sans accord) |
 | 14 | Carte de toutes les traces (heatmap) et tuiles explorées | Plaisir de voir son terrain de jeu | Moyenne |
-| 15 | Montées et parcours récurrents classés comme des segments privés | Motivation, suivi de progression sur ses montées | Difficile |
+| 15 | ~~Montées et parcours récurrents classés comme des segments privés~~ | Fait en v1.9.0 (27 décembre 2026) | |
 | 16 | Page « Qualité des données » dans l'admin (sorties sans FC ou GPS, noms Strava non associés) | Confiance dans les chiffres | Facile |
 | 17 | Multi-utilisateurs | Famille ou club ; peu utile pour un seul coureur | Difficile |
 
@@ -141,6 +141,10 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
     - `app/race_plan.py` (étapes d'une course, ravitaillement), `app/forecast.py` (prévisions, créneaux), `app/explain.py` (phrase d'une sortie), `app/endurance.py`, `app/stride.py`, `app/coach_reliability.py` ; classe CSS `detail-only` pour les blocs du mode détaillé.
   - [x] v1.8.0 (26 décembre 2026) : deux graphiques choisis par Greg, FC à la même vitesse par année (page Forme) et préparations de course comparées (page Courses) ; reste, par Greg, le tag, la mise à jour du Synology et la validation des seuils (section 10 du brief)
     - `app/progress.py` : `heat_correction` (chaleur retirée de la FC, ou sorties à 25 °C et plus écartées), `hr_curves`, `hr_change`, `preparations` ; tout se calcule à l'affichage, rien n'est stocké.
+
+  - [ ] v1.9.0 (27 décembre 2026, demande de Greg : « Fais tout et propose une 1.9 ») : codée et testée, à relire par Greg ; reste le tag, la mise à jour du Synology et la validation des seuils sur ses vraies sorties (section 10 du brief)
+    - `app/sync_health.py` (panne de synchro ; `Coach.held_plan` garde le plan du dernier lundi connu), `app/hr_clean.py` (FC aberrante), `metrics_job.params_on` (réglages datés), `app/climb_routes.py` et `app/climbs_job.py` (montées récurrentes), `app/descent.py`, `app/session_targets.py`, `metrics.decoupling_gap` ; migration 24.
+    - `tests/parcours.py` fabrique des sorties vallonnées dans un lieu imaginaire.
 
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 

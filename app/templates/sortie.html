@@ -45,6 +45,17 @@
     <footer class="muted">{% if d.hrss_per_h is not none %}{{ d.hrss_per_h }} par heure{% endif %}</footer></article>
 </section>
 
+{% if d.hr_quality %}{% set q = d.hr_quality %}
+<section class="card notice" id="fc">
+  {% if q.kept %}<p class="small">Tu as gardé la FC d'origine de cette sortie : rien n'est écarté.</p>
+  {% else %}
+  <p class="small"><b>FC en partie écartée</b> :{% if q.lock_s %} <span data-duration="{{ q.lock_s }}"></span> calées sur ta cadence{% endif %}{% if q.lock_s and q.spike_s %} et{% endif %}{% if q.spike_s %} {{ q.spike_s }} s de pics impossibles{% endif %}.{% if q.unreliable %} C'est plus de la moitié de la sortie : charge et FC moyenne sont à prendre avec prudence.{% endif %}
+    {{ tip("Le capteur a sans doute compté tes pas au lieu de tes battements, ou décroché. Ces passages ne comptent plus dans la FC moyenne, les zones et les records ; pour la charge, ils sont remplacés par la FC qui les entoure. Si la FC était juste, garde l'originale.") }}</p>
+  {% endif %}
+  <button class="btn-ghost" type="button" id="hr-toggle" data-id="{{ d.id }}" data-keep="{{ '0' if q.kept else '1' }}">{{ "Nettoyer la FC" if q.kept else "Garder la FC d'origine" }}</button> <span class="small muted" id="hr-status" role="status"></span>
+</section>
+{% endif %}
+
 {% if d.explanation %}
 <p class="explain tone-{{ d.explanation.tone }}">{{ d.explanation.text }}</p>
 {% endif %}
@@ -72,7 +83,7 @@
   {% endif %}
 </section>
 
-{% if d.ef or d.decoupling_pct is not none %}
+{% if d.ef or d.decoupling_pct is not none or d.decoupling_gap_pct is not none %}
 {% macro dec(v, fmt) %}{{ (fmt % v) | replace('.', ',') | replace('-', '−') }}{% endmacro %}
 <section class="card efficiency detail-only">
   {% if d.ef %}
@@ -90,7 +101,7 @@
   </div>
   {% endif %}
   <div class="eff-item">
-    <h3>Découplage cardiaque {{ tip("Dérive de la FC par rapport à l'allure entre la première et la seconde moitié de la sortie (baisse de l'Efficiency Factor). Calculé seulement sur les sorties plates, route avec moins de 10 m de D+ par km, d'au moins une heure en mouvement : ailleurs, le relief et les changements d'allure faussent la mesure.") }}</h3>
+    <h3>Découplage cardiaque {{ tip("Dérive de la FC par rapport à l'allure entre la première et la seconde moitié de la sortie (baisse de l'Efficiency Factor). Sorties d'au moins une heure en mouvement. Sur le plat (moins de 10 m de D+ par km), il se calcule sur l'allure ; ailleurs, sur l'allure ajustée à la pente, et seulement si les deux moitiés ont un relief comparable. La technicité du terrain n'est pas prise en compte.") }}</h3>
     {% if d.decoupling_pct is not none and d.profiles.intervals %}
     <p class="eff-value muted">{{ dec(d.decoupling_pct, '%.1f') }} %</p>
     <p class="muted small">Séance fractionnée : l'allure n'est pas constante, le découplage ne dit rien de l'endurance ici.</p>
@@ -99,8 +110,11 @@
     <p class="muted small">{% if d.decoupling_pct < -5 %}<span class="delta up">FC en baisse</span> : la seconde moitié a coûté moins cher que la première (départ prudent ou fin plus lente), l'endurance n'a pas été mise en défaut.
       {% elif d.decoupling_pct < 5 %}<span class="delta up">FC stable</span> : sous 5 %, l'endurance est solide pour cette durée.
       {% else %}<span class="delta down">FC en dérive</span> : au-delà de 5 %, la FC a monté en seconde moitié à allure égale (fatigue, chaleur, hydratation, ou durée encore longue pour ton endurance).{% endif %}</p>
+    {% elif d.decoupling_gap_pct is not none %}
+    <p class="eff-value">{{ dec(d.decoupling_gap_pct, '%.1f') }} %</p>
+    <p class="muted small">Sur l'allure ajustée à la pente. {% if d.decoupling_gap_pct < 5 %}<span class="delta up">FC stable</span> à effort égal : l'endurance tient sur cette durée.{% else %}<span class="delta down">FC en dérive</span> : la seconde moitié a coûté plus cher à effort égal (fatigue, chaleur, hydratation, terrain plus technique ?).{% endif %}</p>
     {% else %}
-    <p class="muted small">Non calculé : seulement sur les sorties plates (route, moins de 10 m de D+ par km) d'au moins une heure.</p>
+    <p class="muted small">Non calculé : il faut au moins une heure en mouvement, et sur un parcours vallonné deux moitiés au relief comparable.</p>
     {% endif %}
   </div>
 </section>
@@ -236,6 +250,23 @@
     {% endif %}
   </article>
 </section>
+
+{% if d.climbs %}
+<section class="card" id="montees">
+  <div class="card-head">
+    <h2>Tes montées connues {{ tip("Montées que tu as faites au moins 3 fois, retrouvées même quand le reste de la boucle change. Temps écoulé entre le bas et le haut de la montée, arrêts compris.") }}</h2>
+    <a class="small" href="/performance#montees">Toutes tes montées</a>
+  </div>
+  <div class="table-wrap"><table class="data">
+    <thead><tr><th>Montée</th><th>Temps</th><th>Rang</th><th>Record</th><th>VAM</th><th>FC moy.</th></tr></thead>
+    <tbody>{% for m in d.climbs %}
+      <tr><td>{{ m.climb.name or "Montée de " ~ (m.climb.gain_m | round | int) ~ " m" }}</td>
+        <td class="strong" data-chrono="{{ m.duration_s }}"></td><td>{{ m.rank }} / {{ m.of }}</td>
+        <td data-chrono="{{ m.best_s }}"></td><td data-num="{{ m.vam }}" data-unit="m/h"></td><td>{{ m.avg_hr or "—" }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
 
 {% if d.route %}
 <section class="card route-card">

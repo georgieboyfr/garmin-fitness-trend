@@ -21,6 +21,11 @@
   <div class="segmented">{% for k, label in (("tout", "tout"), ("allure", "allure"), ("fc", "FC"), ("fcmax", "% FC max"), ("vma", "% VMA"), ("zone", "zone"), ("sensation", "sensation")) %}<button type="button" data-unit="{{ k }}" aria-pressed="{{ 'true' if k == 'tout' else 'false' }}">{{ label }}</button>{% endfor %}</div>
 </div>
 
+{% if outage %}
+<section class="card notice" id="panne">
+  <p><b>Synchro Garmin en panne.</b> Dernière réussie le <span data-short-date="{{ outage.known.isoformat() }}"></span> : tes sorties depuis ne sont pas arrivées. Ton plan continue tel quel, le bilan attend. <a href="/admin">Voir l'admin</a></p>
+</section>
+{% endif %}
 {% if cal.conflicts %}
 <section class="card notice coach-conflicts">
   <h2>Calendrier à arbitrer {{ tip("Le coach repère deux courses A à moins de 8 semaines, une course B moins de 3 semaines avant une A (sa récupération mange l'affûtage) et une course C dans la semaine d'une A. Il propose une solution ; c'est toi qui choisis, ou tu gardes ton calendrier tel quel.") }}</h2>

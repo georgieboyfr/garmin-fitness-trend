@@ -480,6 +480,7 @@ let phyEstimate = null;
 
 function renderPhysiology(st) {
   const s = st.settings, env = st.env, y = st.last_12_months, all = st.all_time;
+  renderPhysiologyHistory(st.history);
   const fmtDay = (d) => new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { dateStyle: "medium" });
   const origin = (k) => (s[k] === env[k] ? ".env" : "admin");
   $("phy-stats").replaceChildren(
@@ -506,6 +507,26 @@ function renderPhysiology(st) {
     + `Z3 ${z[1]}–${z[2] - 1}, Z4 ${z[2]}–${z[3] - 1}, Z5 ≥ ${z[3]}.`;
 }
 
+// changements datés : les anciennes valeurs, et de quoi les oublier
+function renderPhysiologyHistory(past) {
+  const list = $("phy-history");
+  list.hidden = !past.length;
+  list.replaceChildren(...past.map((h) => {
+    const li = document.createElement("li"), btn = document.createElement("button");
+    const day = new Date(h.until + "T12:00:00").toLocaleDateString("fr-FR", { dateStyle: "medium" });
+    li.textContent = `Avant le ${day} : LTHR ${h.lthr}, FC max ${h.hr_max}, FC repos ${h.hr_rest} `;
+    btn.type = "button"; btn.className = "btn ghost"; btn.textContent = "Oublier";
+    btn.addEventListener("click", () => busy(btn, async () => {
+      try {
+        renderPhysiology(await api("/physiology/oublier", { until: h.until }));
+        flash("phy-saved", "Oublié : les sorties sont en cours de recalcul.");
+      } catch (err) { showError("phy-error", err); }
+    }));
+    li.append(btn);
+    return li;
+  }));
+}
+
 async function refreshPhysiology() {
   try { renderPhysiology(await api("/physiology")); } catch (err) { /* session gérée ailleurs */ }
 }
@@ -513,6 +534,7 @@ async function refreshPhysiology() {
 async function savePhysiology(values) {
   try {
     renderPhysiology(await api("/physiology", values));
+    $("phy-since").value = "";
     showError("phy-error", null);
     flash("phy-saved", "Enregistré : les sorties sont en cours de recalcul.");
     refreshSync(false);
@@ -525,6 +547,7 @@ $("phy-form").addEventListener("submit", (e) => {
   e.preventDefault();
   busy(e.submitter, () => savePhysiology({
     lthr: Number($("phy-lthr").value), hr_max: Number($("phy-hrmax").value), hr_rest: Number($("phy-hrrest").value),
+    ...($("phy-since").value ? { since: $("phy-since").value } : {}),
   }));
 });
 $("phy-use-estimate").addEventListener("click", () => { $("phy-lthr").value = phyEstimate; });

@@ -133,7 +133,20 @@
   </div>
 </section>
 
-<script type="application/json" id="page-data">{{ {"curve": data.curve, "duration_labels": data.duration_labels, "vam": data.vam_by_year} | tojson }}</script>
+<section class="card" id="montees">
+  <div class="card-head">
+    <h2>Tes montées {{ tip("Montées d'au moins 100 m de D+ que tu as faites au moins 3 fois, retrouvées même quand le reste de la boucle change. Un autre chemin vers le même sommet est une autre montée. Temps écoulé du bas au haut, arrêts compris ; VAM sur le même D+ pour tous les passages.") }}</h2>
+    <span class="muted small">toutes les années, route et trail</span>
+  </div>
+  {% if climbs %}
+  <label class="small">Montée <select class="select" id="climb-select">{% for c in climbs %}<option value="{{ loop.index0 }}">{{ c.name or "Montée de " ~ (c.gain_m | round | int) ~ " m" }} · {{ c.passes | length }} passages</option>{% endfor %}</select></label>
+  <button class="btn-ghost" type="button" id="climb-rename">Nommer</button> <span class="small muted" id="climb-status" role="status"></span>
+  <p id="climb-summary"></p>
+  <div class="chart" id="chart-climb" role="img" aria-label="Temps de chaque passage sur cette montée"></div>
+  {% else %}<p class="muted small">Aucune montée faite au moins 3 fois pour l'instant.</p>{% endif %}
+</section>
+
+<script type="application/json" id="page-data">{{ {"climbs": climbs, "curve": data.curve, "duration_labels": data.duration_labels, "vam": data.vam_by_year} | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}

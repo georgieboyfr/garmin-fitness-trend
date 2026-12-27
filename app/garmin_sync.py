@@ -169,6 +169,7 @@ class GarminSync:
         # dernière synchro en échec pour une cause passagère (réseau, service indisponible) : un
         # nouvel essai a un sens ; pas après un refus de connexion ou trop de requêtes
         self.retry_useful = False
+        self.auth_failed = False       # dernière synchro refusée par Garmin (compte à reconnecter)
 
     @property
     def running(self) -> bool:
@@ -181,7 +182,7 @@ class GarminSync:
         réglage), sans appel à Garmin, sous le même verrou que la synchro."""
         if not self._lock.acquire(blocking=False):
             raise SyncAlreadyRunning("Une synchronisation Garmin est déjà en cours.")
-        self.retry_useful = False
+        self.retry_useful = self.auth_failed = False
         try:
             conn = db.connect(self.config.db_path)
             try:
@@ -251,6 +252,7 @@ class GarminSync:
             self.account.record_error(e)
             self.account.invalidate()
             self.retry_useful = not _is_fatal(e)
+            self.auth_failed = _is_auth_error(e) or isinstance(e, GarminNotConnected | MfaRequired)
             self._fail_run(conn, run_id, counts, e)
             raise
         self.account.record_sync(counts["downloaded"])

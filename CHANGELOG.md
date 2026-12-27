@@ -4,6 +4,22 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.9.0] - 2026-12-27
+
+Des données plus sûres, tes montées suivies dans le temps, et ce que la charge ne voyait pas. Migration de base : version 24 (une version plus ancienne ne peut plus lire la base, sauf à restaurer une sauvegarde). Toutes les sorties sont recalculées à la première synchro, sans rien redemander à Garmin ; la fitness peut bouger un peu là où une FC fausse est écartée.
+
+### Ajouté
+- Page Performance : « Tes montées ». Une montée faite au moins 3 fois est retrouvée même quand le reste de la boucle change : tous tes passages, record, tendance (temps et FC), nom de ton choix. La fiche d'une sortie donne le rang de chaque montée connue.
+- FC aberrante écartée avant les calculs : pics impossibles, et capteur calé sur la cadence. La fiche de la sortie le dit, avec un bouton pour garder la FC d'origine.
+- Admin, Physiologie : FC repos, FC max et LTHR peuvent valoir à partir d'une date ; les sorties d'avant gardent leurs valeurs, donc leur charge et leurs zones.
+- Synchro Garmin en panne signalée par ntfy (une alerte, puis un rappel par semaine) et sur la page Coach.
+- Cette semaine et bilan : tes efforts face aux cibles de la séance (nombre, allure ou FC), et la FC moyenne des footings face à l'endurance prévue. Un constat : le plan ne change pas.
+- Page Forme : charge des descentes, D− par semaine et sa part raide, comparés à tes 8 semaines d'avant ; le coach prévient quand la semaine sort de l'ordinaire. Suivie à part : elle n'entre pas dans le HRSS.
+- Découplage cardiaque sur les parcours vallonnés et en trail, d'après l'allure ajustée à la pente, si les deux moitiés ont un relief comparable.
+
+### Corrigé
+- Pendant une panne de synchro, le coach prenait les sorties manquantes pour des semaines sans course : bilan faux le dimanche, puis plan reconstruit. Il garde maintenant le plan de la dernière semaine connue ; bilan et prédictions attendent le retour de la synchro.
+
 ## [1.8.0] - 2026-12-26
 
 Deux graphiques pour suivre tes progrès. Base inchangée (version 23), rien à recalculer.

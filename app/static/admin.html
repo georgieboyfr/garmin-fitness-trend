@@ -281,7 +281,12 @@
             <input type="number" id="phy-hrmax" min="120" max="230" step="1" required></label>
           <label class="field inline"><span>FC repos</span>
             <input type="number" id="phy-hrrest" min="30" max="100" step="1" required></label>
+          <label class="field inline"><span>Valable à partir du (facultatif)</span>
+            <input type="date" id="phy-since"></label>
         </div>
+        <p class="muted small">Avec une date, les sorties d'avant gardent les anciennes valeurs : à utiliser quand ta
+          physiologie a changé. Sans date, c'est une correction, appliquée aussi au passé.</p>
+        <ul class="muted small" id="phy-history" hidden></ul>
         <p class="error-text" id="phy-error" hidden></p>
         <div class="row">
           <button class="btn primary" type="submit">Enregistrer</button>

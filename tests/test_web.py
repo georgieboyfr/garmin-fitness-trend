@@ -566,3 +566,60 @@ def test_preparations_with_gpx_race(client, config):
     assert preps["current"]["name"] == "Trail visé"
     assert preps["current"]["distance_km"] == pytest.approx(10, abs=0.1)
     assert client.get("/forme").status_code == 200
+
+
+def test_quality_climbs_and_dated_physiology_on_the_pages(client, config):
+    """Du FIT aux pages : FC écartée et rétablie, montées connues et nommées, LTHR datée."""
+    from datetime import date, timedelta
+
+    from app import climbs_job
+    from tests.parcours import route, run
+    from tests.test_climb_routes import add, process
+    conn = db.connect(config.db_path)
+    today = date.today()
+    for k in range(4):
+        points = run(route(600 + 200 * k, 500, repeats=2), seed=k)
+        if k == 3:
+            for p in points[len(points) // 5:len(points) // 5 + 300]:
+                p["heart_rate"] = 2 * p["cadence"] + 28           # 196 : collé à une cadence de 98
+                p["cadence"] = 98
+        add(conn, config, k + 1, points, (today - timedelta(days=30 - k)).isoformat())
+    process(conn, config)
+    (climb,) = climbs_job.load(conn)
+    assert client.post("/admin/api/sorties/4/fc", json={"keep": True}).status_code == 401
+    login(client)
+    headers = {"X-Requested-With": "admin-ui"}
+    assert client.post("/admin/api/sorties/4/fc", json={"keep": True}).status_code == 403
+    r = client.get("/sorties/1")
+    assert "Tes montées connues" in r.text and 'id="fc"' not in r.text
+    r = client.post(f"/admin/api/montees/{climb['id']}", json={"name": "Butte <b>test</b>"}, headers=headers)
+    assert r.status_code == 200
+    page = client.get("/performance").text
+    assert "Butte &lt;b&gt;test" in page and "<b>test</b>" not in page and "8 passages" in page
+    assert client.post("/admin/api/montees/0-0", json={"name": "x"}, headers=headers).status_code == 404
+    page = client.get("/forme").text
+    assert "Charge des descentes" in page and "vallonnées" in page
+    r = client.post("/admin/api/sorties/4/fc", json={"keep": True}, headers=headers)
+    assert r.status_code == 200 and "gardé la FC d'origine" in client.get("/sorties/4").text
+    assert client.post("/admin/api/sorties/99/fc", json={"keep": True}, headers=headers).status_code == 404
+    url = "/admin/api/physiology"
+    assert client.post(url, json={"lthr": 165, "since": "2999-01-01"}, headers=headers).status_code == 400
+    assert client.post(url, json={"history": []}, headers=headers).status_code == 400
+    r = client.post(url, json={"lthr": 165, "since": today.isoformat()}, headers=headers)
+    assert r.status_code == 200 and r.json()["history"][0]["until"] == today.isoformat()
+    r = client.post(f"{url}/oublier", json={"until": today.isoformat()}, headers=headers)
+    assert r.status_code == 200 and r.json()["history"] == []
+    conn.close()
+
+
+def test_outage_is_said_on_the_coach_page(client, config):
+    conn = db.connect(config.db_path)
+    with conn:
+        for day, status in (("2026-11-02", "ok"), ("2026-11-04", "error")):
+            conn.execute("INSERT INTO sync_runs (kind, started_at, status) VALUES ('garmin-auto', ?, ?)",
+                         (f"{day}T04:00:00Z", status))
+    conn.close()
+    login(client)
+    assert "Synchro Garmin en panne" in client.get("/coach").text
+    r = client.post("/admin/api/garmin/logout", headers={"X-Requested-With": "admin-ui"})
+    assert r.status_code == 200

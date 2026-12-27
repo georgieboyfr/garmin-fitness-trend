@@ -6,7 +6,7 @@ X-Requested-With: admin-ui, qu'une page tierce ne peut pas envoyer (protection C
 """
 import logging
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
 
 from . import (
+    climbs_job,
     coach_notify,
     coach_workouts,
     courses,
@@ -24,6 +25,7 @@ from . import (
     metrics_job,
     settings,
     strava,
+    sync_health,
     tracked,
     vma_tests,
 )
@@ -159,6 +161,11 @@ def garmin_mfa_cancel(request: Request):
 def garmin_logout(request: Request):
     account = request.app.state.garmin_account
     account.logout()
+    conn = db.connect(request.app.state.config.db_path)
+    try:
+        sync_health.disconnected(conn)
+    finally:
+        conn.close()
     return account.status()
 
 
@@ -290,6 +297,7 @@ def physiology(request: Request):
         return {
             "settings": current,
             "env": metrics_job.params_of(cfg),
+            "history": metrics_job.history(conn),
             "zones": [round(b * current["lthr"]) for b in ZONE_BOUNDS],
             "last_12_months": metrics_job.lthr_estimate(conn, today),
             "all_time": metrics_job.lthr_estimate(conn, today, days=100 * 365),
@@ -300,11 +308,16 @@ def physiology(request: Request):
 
 @protected.post("/physiology")
 def physiology_update(values: dict, request: Request):
-    """Règle LTHR, FC max, FC repos ou sexe (None = valeur du .env), puis recalcule les sorties."""
+    """Règle LTHR, FC max, FC repos ou sexe (None = valeur du .env), puis recalcule les sorties. since
+    (AAAA-MM-JJ, facultatif) : les sorties d'avant ce jour gardent les anciennes valeurs."""
+    values = dict(values)
+    since = values.pop("since", None)
+    if "history" in values:
+        raise HTTPException(400, "réglage inconnu : history")
     cfg = request.app.state.config
     conn = db.connect(cfg.db_path)
     try:
-        metrics_job.set_params(cfg, conn, values)
+        metrics_job.set_params(cfg, conn, values, _change_day(since, cfg) if since else None)
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     finally:
@@ -312,6 +325,76 @@ def physiology_update(values: dict, request: Request):
     if not request.app.state.garmin_sync.running:
         _start_background(request, kind="recalcul", local_only=True)
     return physiology(request)
+
+
+def _change_day(value, cfg) -> date:
+    try:
+        day = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValueError("Date attendue au format AAAA-MM-JJ.") from None
+    if day > datetime.now(ZoneInfo(cfg.timezone)).date():
+        raise ValueError("La date ne peut pas être dans le futur.")
+    return day
+
+
+class ChangeBody(BaseModel):
+    until: str
+
+
+@protected.post("/physiology/oublier")
+def physiology_forget(body: ChangeBody, request: Request):
+    """Oublie un changement daté, puis recalcule les sorties d'avant."""
+    conn = db.connect(request.app.state.config.db_path)
+    try:
+        metrics_job.forget_change(conn, body.until)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    finally:
+        conn.close()
+    if not request.app.state.garmin_sync.running:
+        _start_background(request, kind="recalcul", local_only=True)
+    return physiology(request)
+
+
+class HrBody(BaseModel):
+    keep: bool
+
+
+@protected.post("/sorties/{activity_id}/fc")
+def original_hr(activity_id: int, body: HrBody, request: Request):
+    """Garde la FC d'origine d'une sortie, ou la nettoie de nouveau ; recalcule cette sortie."""
+    cfg = request.app.state.config
+    sync = request.app.state.garmin_sync
+    conn = db.connect(cfg.db_path)
+    try:
+        known = conn.execute("SELECT 1 FROM activity_metrics WHERE activity_id=?", (activity_id,)).fetchone()
+        if known is None:
+            raise HTTPException(404, "Sortie introuvable ou pas encore analysée.")
+        metrics_job.keep_original_hr(conn, activity_id, body.keep)
+    finally:
+        conn.close()
+    try:
+        sync.run(kind="recalcul", local_only=True)         # une seule sortie : la page attend le résultat
+    except SyncAlreadyRunning:
+        pass                                               # la synchro en cours s'en chargera
+    return {"activity_id": activity_id, "keep": body.keep}
+
+
+class ClimbName(BaseModel):
+    name: str | None = None
+
+
+@protected.post("/montees/{climb_id}")
+def climb_rename(climb_id: str, body: ClimbName, request: Request):
+    conn = db.connect(request.app.state.config.db_path)
+    try:
+        return {"id": climb_id, "name": climbs_job.rename(conn, climb_id, body.name)}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    finally:
+        conn.close()
 
 
 # ---------- cibles d'entraînement du coach ----------

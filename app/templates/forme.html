@@ -157,10 +157,19 @@
   <div class="chart" id="chart-ef" role="img" aria-label="Efficiency Factor des sorties faciles et plates"></div>
 </section>
 
+<section class="card" id="descentes">
+  <div class="card-head">
+    <h2>Charge des descentes {{ tip("Le HRSS vient de la FC, basse en descente : il ne voit pas la fatigue musculaire. Le D− est donc suivi à part, sans être ajouté à la charge (aucun coefficient fiable n'existe). Part raide : pentes de 10 % et plus, celles qui freinent le plus. Une semaine se compare aux tiennes, pas à une norme.") }}</h2>
+    <span class="muted small">26 dernières semaines</span>
+  </div>
+  {% if descent_now %}<p>Descente raide sur 7 jours : <b>{{ descent_now.now_m }} m</b>{% if descent_now.unusual %}, plus que chacune des 8 semaines d'avant ({{ descent_now.max_m }} m au plus). Pense à des footings plats.{% else %} <span class="muted">(jusqu'à {{ descent_now.max_m }} m sur les 8 semaines d'avant)</span>.{% endif %}</p>{% endif %}
+  <div class="chart chart-small" id="chart-descents" role="img" aria-label="Dénivelé négatif de chaque semaine"></div>
+</section>
+
 <section class="card detail-only">
   <div class="card-head">
-    <h2>Découplage cardiaque {{ tip("Perte d'efficacité entre la première et la seconde moitié de la sortie (la FC dérive pour la même vitesse). Sous 5 %, ta base d'endurance tient sur cette durée. Calculé seulement sur les sorties d'au moins une heure en mouvement sur route plate (moins de 10 m de D+ par km) : en trail ou sur un parcours vallonné, la pente fausse le rapport entre allure et FC.") }}</h2>
-    <span class="muted small">{{ data.decoupling | length }} sorties sur route plate d'au moins une heure</span>
+    <h2>Découplage cardiaque {{ tip("Perte d'efficacité entre la première et la seconde moitié de la sortie (la FC dérive pour la même vitesse). Sous 5 %, ta base d'endurance tient sur cette durée. Sorties d'au moins une heure en mouvement. Points ronds : route plate, sur l'allure. Losanges : parcours vallonnés et trail, sur l'allure ajustée à la pente, seulement si les deux moitiés ont un relief comparable ; la technicité du terrain n'est pas prise en compte.") }}</h2>
+    <span class="muted small">{{ data.decoupling | length }} sorties plates, {{ data.decoupling_hills | length }} vallonnées</span>
   </div>
   <div class="chart" id="chart-decoupling" role="img" aria-label="Découplage cardiaque des sorties de plus d'une heure"></div>
 </section>
@@ -221,7 +230,7 @@
   <p class="small muted">Météo : <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0), moyennée sur chaque sortie.</p>
 </section>
 
-<script type="application/json" id="page-data">{{ {"hr_curves": hr_curves, "heat": heat.points, "endurance": endurance.points, "stride": stride.by_pace if stride else [], "series": data.series, "peaks": data.peaks, "ef_points": data.ef_points, "ef_monthly": data.ef_monthly, "ef_trend": data.ef_trend, "decoupling": data.decoupling, "zones": data.zones, "zone_labels": zone_labels} | tojson }}</script>
+<script type="application/json" id="page-data">{{ {"hr_curves": hr_curves, "heat": heat.points, "endurance": endurance.points, "stride": stride.by_pace if stride else [], "series": data.series, "peaks": data.peaks, "ef_points": data.ef_points, "ef_monthly": data.ef_monthly, "ef_trend": data.ef_trend, "decoupling": data.decoupling, "decoupling_hills": data.decoupling_hills, "descents": descents, "zones": data.zones, "zone_labels": zone_labels} | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}

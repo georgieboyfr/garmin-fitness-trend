@@ -120,21 +120,46 @@
 
   openOnClick(efChart, D.ef_points);
 
-  // ---------- découplage ----------
+  // ---------- charge des descentes ----------
+  GFT.chart("chart-descents", (t) => ({
+    grid: { left: 8, right: 16, top: 32, bottom: 8, containLabel: true },
+    legend: { top: 0, left: 0, textStyle: { color: t.muted } },
+    tooltip: { trigger: "axis", ...t.tooltip, formatter: (ps) => { const d = D.descents[ps[0].dataIndex];
+      return `semaine du ${dateFmt(d.monday)}<br>D− <b>${GFT.num(d.loss_m)} m</b>, dont ${GFT.num(d.steep_m)} m raides`; } },
+    xAxis: { type: "category", data: D.descents.map((d) => d.monday), ...t.axis,
+      axisLabel: { ...t.axis.axisLabel, formatter: (v) => dateFmt(v).replace(/ \d{4}$/, "") } },
+    yAxis: { type: "value", ...t.axis, axisLabel: { ...t.axis.axisLabel, formatter: (v) => `${GFT.num(v)} m` } },
+    series: [
+      { name: "Raide (10 % et plus)", type: "bar", stack: "d", barMaxWidth: 18, data: D.descents.map((d) => d.steep_m),
+        itemStyle: { color: t.accent } },
+      { name: "Reste du D−", type: "bar", stack: "d", barMaxWidth: 18, data: D.descents.map((d) => d.loss_m - d.steep_m),
+        itemStyle: { color: t.muted, opacity: 0.45 } },
+    ],
+  }));
+
+  // ---------- découplage : route plate, et parcours vallonnés sur la VAP ----------
+  const DEC = [D.decoupling, D.decoupling_hills];
   const decChart = GFT.chart("chart-decoupling", (t) => ({
-    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
-    tooltip: { ...t.tooltip, formatter: (p) => { const d = D.decoupling[p.dataIndex];
-      return `${dateFmt(d.date)}<br><b>${GFT.num(d.pct, 1)} %</b> sur ${GFT.num(d.hours, 1)} h<br>${d.name}`; } },
+    grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
+    legend: { type: "scroll", top: 0, left: 0, textStyle: { color: t.muted } },
+    tooltip: { ...t.tooltip, formatter: (p) => { const d = DEC[p.seriesIndex][p.dataIndex];
+      const name = document.createElement("i"); name.textContent = d.name || "Sortie";
+      return `${dateFmt(d.date)}<br><b>${GFT.num(d.pct, 1)} %</b> sur ${GFT.num(d.hours, 1)} h<br>${name.innerHTML}`; } },
     xAxis: { type: "time", ...t.axis },
     yAxis: { type: "value", ...t.axis, axisLabel: { ...t.axis.axisLabel, formatter: "{value} %" } },
-    visualMap: { show: false, dimension: 1, pieces: [{ lte: 5, color: t.series[2] }, { gt: 5, color: t.accent }] },
-    series: [{ type: "scatter", symbolSize: (v) => 5 + Math.min(10, (v[2] || 1) * 3),
-      data: D.decoupling.map((d) => [d.date, d.pct, d.hours]),
-      markLine: { silent: true, symbol: "none", data: [{ yAxis: 5 }],
+    series: DEC.map((rows, k) => ({
+      name: k ? "Vallonné (allure ajustée à la pente)" : "Route plate", type: "scatter",
+      symbol: k ? "diamond" : "circle", symbolSize: (v) => 5 + Math.min(10, (v[2] || 1) * 3),
+      data: rows.map((d) => [d.date, d.pct, d.hours]), itemStyle: { color: k ? t.series[1] : t.accent, opacity: 0.75 },
+      ...(k ? {} : { markLine: { silent: true, symbol: "none", data: [{ yAxis: 5 }],
         lineStyle: { color: t.text, type: "dashed" },
-        label: { formatter: "5 %", color: t.muted, position: "insideEndTop" } } }],
+        label: { formatter: "5 %", color: t.muted, position: "insideEndTop" } } }),
+    })),
   }));
-  openOnClick(decChart, D.decoupling);
+  decChart?.instance.on("click", (p) => {
+    const row = p.componentType === "series" && DEC[p.seriesIndex][p.dataIndex];
+    if (row && row.id != null) location.href = `/sorties/${row.id}`;
+  });
 
   // ---------- FC à la même vitesse, une courbe par année ----------
   if (D.hr_curves.length) {

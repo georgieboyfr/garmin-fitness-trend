@@ -12,6 +12,8 @@ la page Coach et le planificateur (notification du dimanche soir).
 - Temps prévu de chaque échéance, chaque semaine (étape 5) : l'estimateur avec la forme du dimanche
   soir, projeté sur la fitness que le plan du lundi donne le matin de la course, et enregistré ; à
   l'ajout d'une course, les semaines depuis le départ du plan sont rejouées (12 au plus).
+- Synchro Garmin en panne (sync_health.py) : les sorties depuis la dernière réussite sont inconnues.
+  Le plan de la dernière semaine connue continue, aucun bilan ne se calcule ni ne se fige.
 """
 import math
 from datetime import date, timedelta
@@ -23,12 +25,15 @@ from . import (
     coach_review,
     coach_week,
     coach_workouts,
+    detail,
     estimator,
     metrics_job,
     physio,
     queries,
+    session_targets,
     settings,
     stats,
+    sync_health,
     tracked,
     vma_tests,
 )
@@ -64,6 +69,8 @@ class Coach:
                                              coach.habits_from_history(self.data["acts"], tracks, today))
         self.availability = coach.effective_availability(self.profile["availability"], self.inferred)
         self.unread = queries.unread_run_days(conn)
+        self.hr_kept = {r[0] for r in conn.execute("SELECT activity_id FROM hr_kept")}
+        self.outage = sync_health.outage(conn, cfg.timezone)
         self._weeks: dict[str, dict | None] = {}
         self._today_plan: list | None = None
         self._summaries: dict[str, dict] = {}
@@ -170,6 +177,8 @@ class Coach:
         iso = monday_.isoformat()
         if iso in self._weeks and depth == 0:
             return self._weeks[iso]
+        if held := self.held_plan(monday_):
+            return held
         main = self.main_on(monday_)
         if main and not main.get("target_s"):
             main = {**main, "proposal": coach.proposed_target(
@@ -179,12 +188,43 @@ class Coach:
             self._weeks[iso] = plan
         return plan
 
+    def known(self, monday_: date) -> bool:
+        """Toutes les sorties d'avant ce lundi sont-elles arrivées ? Non pendant une panne de synchro."""
+        return not self.outage or self.outage["known"] >= monday_
+
+    @property
+    def data_day(self) -> date:
+        """Dernier jour dont les sorties sont connues."""
+        return min(self.today, self.outage["known"]) if self.outage else self.today
+
+    def held_plan(self, monday_: date) -> dict | None:
+        """Pendant une panne : la suite du plan du dernier lundi connu, au lieu d'un plan recalculé comme
+        si rien n'avait été couru. None hors panne, si la course visée a changé ou si ce plan est fini."""
+        if self.known(monday_):
+            return None
+        last = coach_plan.monday(self.outage["known"])
+        now, then = self.main_on(monday_), self.main_on(last)
+        if (now or {}).get("id") != (then or {}).get("id"):
+            return None
+        plan = self.week_plan(last)
+        weeks = [w for w in (plan or {}).get("weeks") or () if w["monday"] >= monday_.isoformat()]
+        if not weeks or weeks[0]["monday"] != monday_.isoformat():
+            return None
+        return {**plan, "weeks": weeks, "held": True}
+
     def week_view(self, monday_: date, plan: dict | None = None) -> dict | None:
         plan = plan or self.week_plan(monday_)
         if not plan or not plan["weeks"] or plan["weeks"][0]["monday"] != monday_.isoformat():
             return None
         upto = min(self.today, coach_review.sunday(monday_))
-        return coach_week.week_view(plan["weeks"][0], self.data["acts"], upto, self.data["confirmed"])
+        view = coach_week.week_view(plan["weeks"][0], self.data["acts"], upto, self.data["confirmed"])
+        acts = {a.get("id"): a for a in self.data["acts"]}
+        for s in view["sessions"]:
+            if s.get("done") and (a := acts.get(s["done"]["id"])):
+                kept = a.get("id") in self.hr_kept
+                found = detail.intervals_of(self.cfg, a, kept) if s.get("hard") else None
+                s["targets"] = session_targets.compare(s, found, a.get("avg_hr"))
+        return view
 
     def freshness(self, day: date) -> dict | None:
         """Fraîcheur au matin d'un jour (forme de la page Forme : fitness − fatigue de la veille),
@@ -254,7 +294,7 @@ class Coach:
         # charge) : seulement pour la course que le plan prépare
         main = self.main_on(self.today)
         effect = coach.specificity_effect(plan, race) if main and main["id"] == race.get("id") else None
-        fitness_now = tracked.fitness_on(self.data["acts"], self.today)
+        fitness_now = tracked.fitness_on(self.data["acts"], self.data_day)
         fitness_race = coach.race_fitness_in_plan(plan, race, self.today)
         p = coach.projected(today_est, fitness_now, fitness_race, self.slope(self.today)["value"])
         base = {k: p[k] for k in ("optimistic_s", "realistic_s", "prudent_s")} | {
@@ -272,8 +312,9 @@ class Coach:
     def plan_today(self) -> dict | None:
         """Plan recalculé avec les sorties jusqu'à aujourd'hui (réajustement du lundi compris)."""
         if self._today_plan is None:
-            self._today_plan = [self.plan_on(self.today, None,
-                                             [self.adjust_for(coach_plan.monday(self.today))])]
+            this_monday = coach_plan.monday(self.today)
+            self._today_plan = [self.held_plan(this_monday)
+                                or self.plan_on(self.today, None, [self.adjust_for(this_monday)])]
         return self._today_plan[0]
 
     def slope(self, day: date) -> dict:
@@ -339,6 +380,8 @@ class Coach:
         """Semaine close : bilan figé (les sorties du dimanche sont arrivées et analysées). Une sortie
         jamais analysée ne le retient que UNREAD_WAIT_DAYS jours."""
         next_monday = monday_ + timedelta(days=7)
+        if not self.known(next_monday):
+            return False
         if (self.today < next_monday + timedelta(days=UNREAD_WAIT_DAYS)
                 and any(monday_ <= d < next_monday for d in self.unread)):
             return False
@@ -356,6 +399,8 @@ class Coach:
         row = self.reviews.get(monday_.isoformat()) or {}
         if row.get("summary"):
             return row["summary"]
+        if self.outage and self.outage["known"] < coach_review.sunday(monday_):
+            return None                      # sorties manquantes : pas de bilan sur une semaine inconnue
         summary = self._summaries.get(monday_.isoformat())
         if summary is None and depth <= 1:
             summary = self._compute_review(monday_, depth)
