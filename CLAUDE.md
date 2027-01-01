@@ -149,6 +149,7 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
   - [ ] v1.10.0 (1er janvier 2027, demande de Greg : sommets dans le survol 3D, « un peu moins monotone ») : codée et testée avec des tuiles et des réponses OpenStreetMap simulées ; reste, par Greg, la relecture, le tag, la mise à jour du Synology, la vérification des noms et de la fluidité
     - `app/summits.py` (arrêts, noms, `SummitJob`), table `summit_cells` (migration 25) ; `holdPose`, `brake`, `nextStop` dans `survol_scene.js`, étiquettes et fiche dans `survol.js`.
     - Coureur caché en changeant de versant (signalé par Greg le même jour) : `hides`, sans tolérance, dans le plan de vol ; bandeau de chiffres sur téléphone. Vérifié sur des reliefs simulés ; reste à confirmer par Greg sur ses sorties.
+    - Fonds Plan IGN HD (`IGNF_PLAN-IGN-HD`, licence ouverte, zooms 6 à 18, blanc hors LiDAR : repli sur le Plan IGN dans `TileCache`) et OpenTopoMap (non préchargé) : demande de Greg du 1er janvier 2027.
 
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 

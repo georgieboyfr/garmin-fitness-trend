@@ -151,3 +151,20 @@ test("changement de versant : coureur jamais caché, rotation douce, arrêts com
   }
   assert.equal(s.holdSide({ cam: { x: 0, y: 0, z: 0, b: 0, p: 60, d: 500 }, top: [0, 0, 0], ground: (x, y) => Math.hypot(x, y) * 3 }), null);
 });
+
+test("Plan HD : tuile blanche ou absente remplacée par l'autre fond, une seule fois", async () => {
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(url);
+    if (url.startsWith("hd/3/")) return { ok: false, status: 404 };
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(url.startsWith("plan") ? 7 : url.startsWith("hd/1/") ? 1 : 5) };
+  };
+  const c = new s.TileCache({ hd: "hd/{z}/{x}/{y}", plan: "plan/{z}/{x}/{y}" },
+    { fallback: { hd: "plan" }, blank: async (d) => d.byteLength === 1 });
+  assert.equal((await c.load("hd/1/2/3")).byteLength, 7);            // blanche
+  assert.equal((await c.load("hd/2/2/3")).byteLength, 5);            // dessinée
+  assert.equal((await c.load("hd/3/2/3")).byteLength, 7);            // absente
+  await c.load("hd/1/2/3");
+  assert.equal(asked.length, 5);
+  assert.equal(await s.blankTile(new ArrayBuffer(9000)), false);     // image chargée en détails : pas décodée
+});

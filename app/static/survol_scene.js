@@ -261,11 +261,21 @@ export function tilesFor(cam, { frame, ground, width, height, tileSize, maxzoom,
   return out.sort((a, b) => a[0] - b[0]).map((t) => t.slice(1));
 }
 
+/** Tuile entièrement blanche ? Seules les très légères sont décodées : une image unie pèse peu. */
+export async function blankTile(data) {
+  if (data.byteLength > 6000) return false;
+  const bmp = await createImageBitmap(new Blob([data]));
+  const g = Object.assign(document.createElement("canvas"), { width: 8, height: 8 }).getContext("2d");
+  g.drawImage(bmp, 0, 0, 8, 8);
+  return g.getImageData(0, 0, 8, 8).data.every((v) => v >= 252);
+}
+
 /** Téléchargements partagés entre le préchargement et MapLibre : les demandes de la carte passent
     devant, une tuile n'est jamais demandée deux fois. */
 export class TileCache {
-  constructor(urls, { parallel = 24, max = 1500 } = {}) {
-    Object.assign(this, { urls, parallel, max });
+  /** fallback : { fond: remplaçant } quand une tuile est vide ; blank(data) dit si elle l'est. */
+  constructor(urls, { parallel = 24, max = 1500, fallback = {}, blank = blankTile } = {}) {
+    Object.assign(this, { urls, parallel, max, fallback, blank });
     this.items = new Map(); this.queue = []; this.active = 0;
     this.stats = { hits: 0, misses: 0 }; this.missed = [];
   }
@@ -299,18 +309,24 @@ export class TileCache {
   }
   async fetch(it) {
     const [kind, z, x, y] = it.key.split("/");
-    const url = this.urls[kind].replace("{z}", z).replace("{x}", x).replace("{y}", y);
     try {
-      let r = null;
-      for (let k = 0; k < 3; k++) {
-        r = await fetch(url).catch(() => null);
-        if (r?.ok || (r && r.status !== 429 && r.status < 500)) break;
-        await new Promise((ok) => setTimeout(ok, 400 * 2 ** k));
-      }
-      if (!r?.ok) throw new Error(`tuile ${r ? r.status : "injoignable"}`);
-      const data = await r.arrayBuffer();
+      let data = null, other = this.fallback[kind];
+      try { data = await this.download(kind, z, x, y); } catch (e) { if (!other) throw e; }
+      // zone pas encore cartographiée : tuile blanche, remplacée par le même carré de l'autre fond
+      if (other && (!data || await this.blank(data))) data = await this.download(other, z, x, y);
       it.done = true; it.ok(data);
     } catch (e) { it.done = true; it.ko(e); }
+  }
+  async download(kind, z, x, y) {
+    const url = this.urls[kind].replace("{z}", z).replace("{x}", x).replace("{y}", y);
+    let r = null;
+    for (let k = 0; k < 3; k++) {
+      r = await fetch(url).catch(() => null);
+      if (r?.ok || (r && r.status !== 429 && r.status < 500)) break;
+      await new Promise((ok) => setTimeout(ok, 400 * 2 ** k));
+    }
+    if (!r?.ok) throw new Error(`tuile ${r ? r.status : "injoignable"}`);
+    return r.arrayBuffer();
   }
   /** Protocole « fly:// » de MapLibre. */
   protocol = async ({ url }) => {

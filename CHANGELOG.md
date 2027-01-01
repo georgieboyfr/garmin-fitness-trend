@@ -12,6 +12,8 @@ Migration de base : version 25 (une version plus ancienne ne peut plus lire la b
 - Survol 3D : arrêt de quelques secondes à chaque sommet ou col, la caméra tourne un peu autour, avec le nom, l'altitude, le km, le temps et le D+ depuis le bas. Étiquettes posées sur le relief et repères sur le profil. Bouton « Sommets » pour s'en passer. Huit arrêts au plus, un seul par lieu.
 - Noms des sommets : d'abord celui que tu as donné à la montée (page Performance), sinon OpenStreetMap, demandé une fois par an et par carré d'environ 10 km, jamais avec la trace ni la date. `SUMMITS=0` dans le `.env` pour ne rien envoyer : les altitudes restent.
 
+- Deux nouveaux fonds, en 3D et sur la carte 2D : Plan IGN HD (arbres, bâtiments et ombres tirés du LiDAR, France) et OpenTopoMap (courbes de niveau, sentiers et noms, monde entier). En 3D, le Plan IGN classique remplace le Plan HD là où l'IGN ne l'a pas encore publié, et le dernier fond choisi est retenu. OpenTopoMap remplace OSM en France dans le survol ; OSM reste sur la carte 2D et hors de France.
+
 ### Corrigé
 - Survol 3D : en basculant sur l'autre versant, le coureur pouvait rester caché derrière le relief le temps que la caméra pivote. Le plan de vol ne tolère plus que le relief passe devant lui : la caméra se place ou se redresse à l'avance. Sur téléphone, les chiffres tiennent dans un bandeau en haut de l'image, au lieu d'un panneau sous lequel il passait.
 

@@ -14,9 +14,12 @@
   const host = document.getElementById("fly");
 
   const TERRAIN = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png";
-  const ign = (layer, format) => "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="
-    + layer + "&STYLE=normal&TILEMATRIXSET=PM&FORMAT=" + format + "&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
+  const ign = (layer, format, style = "normal", grid = "PM") => "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="
+    + layer + "&STYLE=" + style + "&TILEMATRIXSET=" + grid + "&FORMAT=" + format + "&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
   const EXAGGERATION = 1.3;
+  // fonds préchargés le long du vol ; les serveurs bénévoles (topo, osm) ne le permettent pas
+  const PRELOADED = ["photo", "hd", "plan"];
+  const SHADED = ["hd", "topo"];        // ombres déjà dessinées sur la carte : pas d'ombrage en plus
   const BASE_ZOOM = 12;                 // couche de fond, chargée d'avance sous les photos nettes
   const ORBIT_S = 45;                   // durée de la rotation lente de la vue d'ensemble
   const VIEWS = {                       // caméra de suivi : inclinaison préférée, éloignement
@@ -134,8 +137,10 @@
     const cache = new scene.TileCache({
       photo: ign("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg"),
       plan: ign("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png"),
+      // Plan IGN HD : arbres, bâtiments et ombres tirés du LiDAR, blanc là où il n'est pas encore publié
+      hd: ign("IGNF_PLAN-IGN-HD", "image/jpeg", "PLAN-IGN-HD", "PM_6_18"),
       dem: TERRAIN,
-    });
+    }, { fallback: { hd: "plan" } });
     maplibregl.addProtocol("fly", cache.protocol);
     const frame = scene.localFrame(T.lon[n >> 1], T.lat[n >> 1]);
     const track = { x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) };
@@ -178,8 +183,9 @@
           <span class="fly-sep"></span>
           <div class="fly-group" data-group="base">
             <button type="button" class="fly-chip" data-base="photo">Photo</button>
-            ${inFrance ? '<button type="button" class="fly-chip" data-base="plan">Plan IGN</button>' : ""}
-            <button type="button" class="fly-chip" data-base="osm">OSM</button>
+            ${inFrance ? '<button type="button" class="fly-chip" data-base="hd" title="Plan IGN HD : arbres, bâtiments et relief au LiDAR">Plan HD</button><button type="button" class="fly-chip" data-base="plan">Plan</button>' : ""}
+            <button type="button" class="fly-chip" data-base="topo" title="OpenTopoMap : courbes de niveau, sentiers et noms">Topo</button>
+            ${inFrance ? "" : '<button type="button" class="fly-chip" data-base="osm">OSM</button>'}
           </div>
           <span class="fly-grow"></span>
           <button type="button" class="fly-btn" data-act="zoom-in" aria-label="Rapprocher la caméra">+</button>
@@ -204,7 +210,7 @@
     let guided = "follow";       // dernière vue de suivi : la vue libre garde son plan de vol
     let zoomOffset = 0;
     let mode = "overview";       // overview (vue d'ensemble), follow (suivi), free (à la main)
-    let base = inFrance ? "photo" : "osm";
+    let base = savedBase() || (inFrance ? "photo" : "topo");
     let metric = "pace";
     let revealAll = true;        // toute la trace, ou seulement la partie parcourue
     let lastT = null, raf = null;
@@ -212,6 +218,12 @@
     let showSummits = summits.length > 0;
     let held = null;             // dernier sommet où le survol s'est arrêté
     let hold = null;             // arrêt en cours : { left, total, side, top }
+    // fond choisi la dernière fois, s'il existe ici
+    function savedBase() {
+      let b = null;
+      try { b = localStorage.getItem("fly-base"); } catch (e) { /* stockage refusé */ }
+      return host.querySelector(`[data-base="${CSS.escape(b || "")}"]`) ? b : null;
+    }
     const calm = lite || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const at = (arr, x) => {
@@ -300,7 +312,7 @@
     const view3d = (c, opts) => scene.tilesFor(c, { frame, ground, ...size(), ...opts });
     function keysFor(c, spread = true) {
       const keys = [];
-      if (base !== "osm") {
+      if (PRELOADED.includes(base)) {
         for (const [z, x, y] of view3d(c, { tileSize: 256, maxzoom: 18 })) keys.push(cache.key(base, z, x, y));
         for (const [z, x, y] of view3d(c, { tileSize: 256, maxzoom: BASE_ZOOM })) keys.push(cache.key(base, z, x, y));
       }
@@ -354,6 +366,9 @@
           // couche de fond en basse résolution, vite chargée : jamais de trou pendant le survol
           "photo-low": raster("photo", BASE_ZOOM, "© IGN"), photo: raster("photo", 18, "© IGN"),
           "plan-low": raster("plan", BASE_ZOOM, "© IGN"), plan: raster("plan", 18, "© IGN"),
+          "hd-low": raster("hd", BASE_ZOOM, "© IGN"), hd: raster("hd", 18, "© IGN"),
+          topo: { type: "raster", tiles: ["https://tile.opentopomap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 17,
+                  attribution: "© contributeurs OpenStreetMap, SRTM | © OpenTopoMap (CC-BY-SA)" },
           // OSM interdit le préchargement en masse : tuiles demandées par la carte seulement
           osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
                  maxzoom: 19, attribution: "© contributeurs OpenStreetMap" },
@@ -361,11 +376,13 @@
         },
         layers: [
           { id: "bg", type: "background", paint: { "background-color": "#39423a" } },
-          ...["photo", "plan"].flatMap((id) => (lite ? [""] : ["-low", ""]).map((s) => (
+          ...["photo", "plan", "hd"].flatMap((id) => (lite ? [""] : ["-low", ""]).map((s) => (
             { id: id + s, type: "raster", source: id + s, layout: visibility(id),
               paint: id === "photo" ? { "raster-saturation": 0.15, "raster-contrast": 0.04, "raster-brightness-min": 0.07 } : {} }))),
+          { id: "topo", type: "raster", source: "topo", layout: visibility("topo") },
           { id: "osm", type: "raster", source: "osm", layout: visibility("osm") },
           ...(lite ? [] : [{ id: "shade", type: "hillshade", source: "shade",
+            layout: { visibility: SHADED.includes(base) ? "none" : "visible" },
             paint: { "hillshade-exaggeration": 0.28, "hillshade-shadow-color": "#1a2030", "hillshade-highlight-color": "#fff4dc",
                      "hillshade-accent-color": "#1a2030" } }]),
         ],
@@ -382,6 +399,13 @@
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
     host.__fly = { map, cache, seek, n, get cam() { return cam; }, get plan() { return plan; },
                    get hold() { return hold ? 1 - hold.left / hold.total : 0; } };     // diagnostic
+
+    // serveur topo injoignable : retour à un fond sûr plutôt qu'un sol vide
+    let topoSeen = false, topoErrors = 0;
+    map.on("sourcedata", (e) => { if (e.sourceId === "topo" && e.tile?.state === "loaded") topoSeen = true; });
+    map.on("error", (e) => {
+      if (e.sourceId === "topo" && base === "topo" && !topoSeen && ++topoErrors === 4) setBase(inFrance ? "plan" : "osm");
+    });
 
     // ---------- couleurs de la trace ----------
     const ramps = {};
@@ -490,7 +514,8 @@
                             new Promise((ok) => setTimeout(ok, 3000))]);
         if (base !== b) return;
       }
-      ["photo", "plan", "osm"].forEach((id) => [id, `${id}-low`].forEach((l) => {
+      if (map.getLayer("shade")) map.setLayoutProperty("shade", "visibility", SHADED.includes(b) ? "none" : "visible");
+      ["photo", "plan", "hd", "topo", "osm"].forEach((id) => [id, `${id}-low`].forEach((l) => {
         if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", id === b ? "visible" : "none");
       }));
     }
@@ -540,7 +565,7 @@
       const stop = showSummits ? scene.nextStop(stops, f, held) : null;
       const stopAt = stop == null ? Infinity : stop / (n - 1) * p.duration;
       // une tuile du passage suivant manque : ralentir en douceur plutôt que montrer un trou
-      if (lite || base === "osm" || map.areTilesLoaded()) shownAt = performance.now();
+      if (lite || !PRELOADED.includes(base) || map.areTilesLoaded()) shownAt = performance.now();
       const ready = readyAt(Math.min(tau + 0.8, p.duration)) && readyAt(tau) && performance.now() - shownAt < 700;
       const goal = mode === "free" || ready ? 1 : 0.1;
       const ending = clamp((p.duration - tau) / 1.5, 0.15, 1);
@@ -766,7 +791,10 @@
       if (!b || !host.contains(b)) return;
       if (b.dataset.view) setView(b.dataset.view);
       else if (b.dataset.metric) setMetric(b.dataset.metric);
-      else if (b.dataset.base) setBase(b.dataset.base);
+      else if (b.dataset.base) {
+        setBase(b.dataset.base);
+        try { localStorage.setItem("fly-base", b.dataset.base); } catch (err) { /* stockage refusé */ }
+      }
       else if (b.dataset.act === "play") (playing ? pause : play)();
       else if (b.dataset.act === "summits") {
         showSummits = !showSummits;
@@ -823,7 +851,7 @@
       setTimeout(() => ko(new Error("la carte ne répond pas")), 20000);
     });
     // même règle de détail que le préchargement
-    for (const id of ["photo", "photo-low", "plan", "plan-low", "dem", "shade"]) map.getSource(id).calculateTileZoom = scene.tileZoom;
+    for (const id of ["photo", "photo-low", "plan", "plan-low", "hd", "hd-low", "dem", "shade"]) map.getSource(id).calculateTileZoom = scene.tileZoom;
     map.addLayer(layer);
     if (lite && map.terrain) map.terrain.qualityFactor = 1;       // textures du relief moins fines
     setMetric(metric);

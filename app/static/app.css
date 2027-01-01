@@ -540,9 +540,14 @@ body.fly-lock { overflow: hidden; }
   .fly-profile { height: 44px; }
   .fly-sep, .fly-grow { display: none; }
   .fly-controls { gap: 4px; }
+  /* trois lignes : lecture et vue, mesure et sommets, fond et zoom */
+  .fly-controls > * { order: 2; }
+  .fly-play, .fly-controls [data-act="speed"], .fly-controls [data-group="view"] { order: 0; }
+  .fly-controls [data-act="full"] { order: 1; }
+  .fly-controls .fly-chip { padding: 0 8px; }
 }
 
-@media (max-width: 380px) { .fly-chip { padding: 0 8px; } .fly-km b { font-size: 17px; } .fly-stats { gap: 7px; } .fly-stats dl { gap: 4px; font-size: 10.5px; } }
+@media (max-width: 380px) { .fly-controls .fly-chip { padding: 0 6px; } .fly-controls .fly-btn { padding: 0 8px; } .fly-km b { font-size: 17px; } .fly-stats { gap: 7px; } .fly-stats dl { gap: 4px; font-size: 10.5px; } }
 
 .chart-zones { height: 170px; }
 .subhead { margin-top: 14px; }

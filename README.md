@@ -42,14 +42,14 @@ affichage essentiel ou détaillé)
   totaux annuels et mensuels, calendrier, semaines actives et séries.
 - **Sorties** : liste filtrable (année, terrain, texte, plages de distance et de D+), triable,
   en cartes sur mobile.
-- **Fiche de sortie** : carte (Plan IGN, photos aériennes ou OpenStreetMap), profils
+- **Fiche de sortie** : carte (Plan IGN, Plan IGN HD, photos aériennes, OpenTopoMap ou OpenStreetMap), profils
   d'altitude, d'allure et de FC, temps et VAP par kilomètre, intervalles (tours de la montre
   ou détection automatique), zones de FC, meilleurs efforts et leur classement, comparaison
   avec les autres passages sur le même parcours, et **forme du jour** : la FC de la sortie
   face à celle attendue à cette vitesse ajustée à la pente. Pour une course, l'estimateur
   rejoué sur sa propre trace (forme de la veille et d'aujourd'hui) face au temps réel, en
   écart cumulé ou en temps de passage le long du parcours. **Survol 3D** du parcours sur le
-  relief (photos aériennes IGN, Plan IGN ou OSM) : trace colorée selon l'allure, la FC, la
+  relief (photos aériennes IGN, Plan IGN HD ou classique, OpenTopoMap) : trace colorée selon l'allure, la FC, la
   pente ou l'altitude, dévoilée au fil du survol, caméra dont l'angle est choisi d'avance selon
   le relief (coureur toujours visible, sans à-coups dans les lacets), tuiles préchargées,
   profil cliquable, plein écran ; arrêt aux sommets et aux cols avec leur nom et leur altitude (v1.10).
@@ -291,7 +291,7 @@ construit l'image pour amd64 et arm64 et la publie sur
   Garmin tant que tu ne les y supprimes pas.
 - Sommets du survol : points hauts d'au moins 40 m de relief sur la sortie, sommets et cols nommés à moins
   de 60 m. Les noms arrivent quelques minutes après la mise à jour, et manquent si OpenStreetMap n'en a pas.
-- Survol 3D : il faut une connexion Internet (tuiles IGN, OSM et relief AWS Terrarium, d'une
+- Survol 3D : il faut une connexion Internet (tuiles IGN, OpenTopoMap, OSM et relief AWS Terrarium, d'une
   résolution d'environ 30 m : crêtes fines adoucies) et une carte graphique pour qu'il soit
   fluide (WebGL 2 ; rendu allégé sinon).
 - Un seul utilisateur.
