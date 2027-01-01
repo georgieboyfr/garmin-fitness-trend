@@ -34,6 +34,7 @@
     free: { label: "Libre" },
   };
   const SPEEDS = [0.5, 1, 2, 4, 8];
+  const DEFAULT_SPEED = 2;              // rang dans SPEEDS : 2×
   const RAMPS = {
     pace: { label: "Allure", colors: ["#3b5bdb", "#1c9ad6", "#20c997", "#fcc419", "#fd7e14", "#e03131"], invert: true },
     hr: { label: "FC", colors: ["#3b5bdb", "#1c9ad6", "#20c997", "#fcc419", "#fd7e14", "#e03131"] },
@@ -182,7 +183,7 @@
           <button type="button" class="fly-btn fly-play" data-act="play" aria-label="Lancer le survol">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="i-play" fill="currentColor" d="M7 4.5v15l13-7.5z"/><path class="i-pause" fill="currentColor" d="M6 4h4.5v16H6zm7.5 0H18v16h-4.5z"/></svg>
           </button>
-          <button type="button" class="fly-btn" data-act="speed" title="Vitesse du survol">1×</button>
+          <button type="button" class="fly-btn" data-act="speed" title="Vitesse du survol">${SPEEDS[DEFAULT_SPEED]}×</button>
           <span class="fly-sep"></span>
           <div class="fly-group" data-group="view">${Object.entries(VIEWS).map(([k, x]) =>
             `<button type="button" class="fly-chip" data-view="${k}">${x.label}</button>`).join("")}</div>
@@ -216,7 +217,7 @@
     let f = 0;                   // position : indice (fractionnaire) dans la trace
     let playing = false;
     let rate = 0;                // 0 à 1 : départ et arrivée progressifs, ralenti si une tuile manque
-    let speedIdx = 1;
+    let speedIdx = DEFAULT_SPEED;
     let view = "follow";
     let guided = "follow";       // dernière vue de suivi : la vue libre garde son plan de vol
     let zoomOffset = 0;

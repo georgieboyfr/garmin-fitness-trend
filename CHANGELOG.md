@@ -11,6 +11,9 @@ Base inchangée (version 25).
 ### Ajouté
 - Survol 3D : D+ cumulé dans le bandeau du haut ; il finit sur le D+ de la fiche.
 
+### Modifié
+- Survol 3D : vitesse 2× par défaut.
+
 ## [1.11.0] - 2027-01-01
 
 Base inchangée (version 25).
