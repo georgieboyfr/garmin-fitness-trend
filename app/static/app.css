@@ -532,6 +532,7 @@ body.fly-lock { overflow: hidden; }
   .fly-stats dl { margin: 0; flex: 1; display: flex; justify-content: space-between; gap: 6px; font-size: 11px; }
   .fly-stats dl div { display: flex; flex-direction: column; }
   .fly-stats dt { font-size: 10px; }
+  .fly-wide { display: none; }
   .fly-stats dd { text-align: left; white-space: nowrap; }
   .fly-summit { top: auto; bottom: var(--panel, 80px); width: max-content; max-width: 88%; padding: 6px 14px; }
   .fly-summit span { font-size: 22px; }

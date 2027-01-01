@@ -163,6 +163,8 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
   - [ ] v1.10.3, reprise dans la v1.11.0 (1er janvier 2027, quatre remarques de Greg sur la 1.10.2, dont il juge la caméra « bien mieux ») : recul par défaut, vue d'ensemble finale, points hauts sans nom, freinage, et couleur par défaut (pente en trail et randonnée, allure sur route) ; reste, par Greg, le tag, la mise à jour du Synology et la vérification
     - `followDistance`, `brake`, `HOLD_S` et `WIDE` dans `survol_scene.js` ; `frameAll` dans `survol.js`.
 
+  - [ ] v1.11.1 (1er janvier 2027, demande de Greg, qui juge la 1.11.0 « parfaite ») : D+ cumulé dans le bandeau du survol (`flyover.running_gain`), vitesse 2× par défaut ; reste, par Greg, le tag et la mise à jour du Synology
+
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 
 ## Commandes

@@ -34,6 +34,7 @@
     free: { label: "Libre" },
   };
   const SPEEDS = [0.5, 1, 2, 4, 8];
+  const DEFAULT_SPEED = 2;              // rang dans SPEEDS : 2×
   const RAMPS = {
     pace: { label: "Allure", colors: ["#3b5bdb", "#1c9ad6", "#20c997", "#fcc419", "#fd7e14", "#e03131"], invert: true },
     hr: { label: "FC", colors: ["#3b5bdb", "#1c9ad6", "#20c997", "#fcc419", "#fd7e14", "#e03131"] },
@@ -170,7 +171,8 @@
           <div><dt>Temps</dt><dd data-k="time">0:00</dd></div>
           <div><dt>Allure</dt><dd data-k="pace">—</dd></div>
           ${hasHr ? '<div><dt>FC</dt><dd data-k="hr">—</dd></div>' : ""}
-          ${hasAlt ? '<div><dt>Altitude</dt><dd data-k="alt">—</dd></div><div><dt>Pente</dt><dd data-k="grade">—</dd></div>' : ""}
+          ${hasAlt ? '<div><dt>Alt<span class="fly-wide">itude</span></dt><dd data-k="alt">—</dd></div><div><dt>Pente</dt><dd data-k="grade">—</dd></div>' : ""}
+          ${T.gain ? '<div title="Dénivelé positif cumulé"><dt>D+</dt><dd data-k="gain">0</dd></div>' : ""}
         </dl>
       </div>
       <div class="fly-hud fly-summit" aria-live="polite"><small data-k="s-kind"></small><b data-k="s-name"></b><span data-k="s-alt"></span><small data-k="s-more"></small></div>
@@ -181,7 +183,7 @@
           <button type="button" class="fly-btn fly-play" data-act="play" aria-label="Lancer le survol">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="i-play" fill="currentColor" d="M7 4.5v15l13-7.5z"/><path class="i-pause" fill="currentColor" d="M6 4h4.5v16H6zm7.5 0H18v16h-4.5z"/></svg>
           </button>
-          <button type="button" class="fly-btn" data-act="speed" title="Vitesse du survol">1×</button>
+          <button type="button" class="fly-btn" data-act="speed" title="Vitesse du survol">${SPEEDS[DEFAULT_SPEED]}×</button>
           <span class="fly-sep"></span>
           <div class="fly-group" data-group="view">${Object.entries(VIEWS).map(([k, x]) =>
             `<button type="button" class="fly-chip" data-view="${k}">${x.label}</button>`).join("")}</div>
@@ -215,7 +217,7 @@
     let f = 0;                   // position : indice (fractionnaire) dans la trace
     let playing = false;
     let rate = 0;                // 0 à 1 : départ et arrivée progressifs, ralenti si une tuile manque
-    let speedIdx = 1;
+    let speedIdx = DEFAULT_SPEED;
     let view = "follow";
     let guided = "follow";       // dernière vue de suivi : la vue libre garde son plan de vol
     let zoomOffset = 0;
@@ -548,16 +550,18 @@
       lastHud = now;
       updateLabels();
       field("km").textContent = fr(at(km, f), 2);
-      field("time").textContent = chrono(at(T.time_s, f));
+      const secs = at(T.time_s, f), clock = chrono(secs);
+      field("time").textContent = narrow.matches && secs >= 36000 ? clock.slice(0, -3).replace(":", "h") : clock;      // place comptée
       const pc = at(T.pace, f);
       field("pace").textContent = pc ? `${paceLabel(pc)}${narrow.matches ? "" : " /km"}` : "—";
       if (hasHr) { const h = at(T.hr, f); field("hr").textContent = h ? `${Math.round(h)}${narrow.matches ? "" : " bpm"}` : "—"; }
       if (hasAlt) {
         const a = at(T.alt, f), g = at(T.grade, f);
-        field("alt").textContent = a != null ? `${fr(a)} m` : "—";
+        field("alt").textContent = a != null ? `${fr(a)}${narrow.matches ? "" : " m"}` : "—";
         field("grade").textContent = g != null ? `${g > 0.5 ? "+" : ""}${fr(g, 0)} %` : "—";
         field("grade").dataset.sign = g > 3 ? "up" : g < -3 ? "down" : "";
       }
+      if (T.gain) field("gain").textContent = `${fr(at(T.gain, f))}${narrow.matches ? "" : " m"}`;
       drawProfile();
     }
 

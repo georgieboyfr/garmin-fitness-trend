@@ -146,6 +146,12 @@ def test_flyover_colour_by_slope_on_trails_by_pace_on_roads(one_run, config):
     assert metric() == "pace"                                       # métriques pas encore calculées
 
 
+def test_flyover_gain_matches_the_sheet(one_run, config):
+    gain = detail.flyover_data(config, one_run, 1)["gain"]
+    (total,) = one_run.execute("SELECT gain_m FROM activity_elevation WHERE activity_id=1").fetchone()
+    assert total > 200 and gain[0] == 0 and gain[-1] == round(total)
+
+
 def test_job_waits_when_refused_and_can_be_off(one_run, config):
     calls = []
 
