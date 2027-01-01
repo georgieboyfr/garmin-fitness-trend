@@ -4,6 +4,23 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.11.0] - 2027-01-01
+
+Base inchangée (version 25).
+
+### Ajouté
+- Survol 3D : relief fin de l'IGN en France, LiDAR HD et RGE ALTI là où il n'est pas encore publié, à la place de tuiles d'environ 30 m de résolution. Près de la trace, une altitude tous les 7 m environ (13 m sur un long parcours), et un maillage plus serré à l'écran : arêtes et barres rocheuses nettes sous le Plan IGN HD. Compter 5 à 15 Mo par survol.
+- Ancien relief conservé hors de France, au loin, si l'IGN ne répond pas, avec l'économiseur de données et sans carte graphique. Sur un appareil trop lent, le maillage se desserre avant que l'image perde en netteté.
+
+### Modifié
+- Survol 3D : caméra de suivi presque trois fois plus loin par défaut, à la même distance de 0,5× à 2× ; sur une petite boucle, elle reste plus près que la vue d'ensemble.
+- Couleur de la trace par défaut : la pente en trail et en randonnée, l'allure sur route.
+- Sommets : un point haut sans nom n'est noté, avec arrêt, que s'il est le plus haut du parcours.
+- Arrêt à un sommet plus court (1,8 s au lieu de 3,2 s), freinage bref au lieu de ramper sur les derniers mètres ; la fiche reste affichée un moment après la reprise.
+
+### Corrigé
+- Fin du survol : le parcours entier tient à l'écran en plein écran aussi (cadrage calculé jusque-là pour la petite carte), et la vue libre y revient également.
+
 ## [1.10.2] - 2027-01-01
 
 Base inchangée (version 25).

@@ -157,6 +157,12 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
   - [ ] v1.10.2 (1er janvier 2027, remarque de Greg : la 1.10.1 n'a rien changé, il faut le versant de face et le tracé visible) : reste, par Greg, le tag, la mise à jour du Synology et la vérification sur sa sortie du Mont Jalla
     - `planFlight` : `flank` (versant sous le coureur) et `facing` (côté de l'œil), poids `FACE` et `TRACE`. Réglé sur le vrai relief du Jalla (tuiles Terrarium), parcours reconstitués.
 
+  - [ ] v1.11.0 (1er janvier 2027, demande de Greg : relief LiDAR HD dans le survol) : codée et testée avec un relief simulé au format de l'IGN ; reste, par Greg, le tag, la mise à jour du Synology et la vérification (netteté, fluidité sur téléphone, temps d'ouverture). Reprend aussi les changements prévus en v1.10.3, jamais publiée.
+    - `survol_scene.js` : `reliefMaker` (WMS-R de la Géoplateforme, `image/x-bil;bits=32`, trous bouchés par la source suivante), `demPng`, `loadRelief` et `reliefSampler` à deux niveaux. `survol.js` : `FINE_RELIEF`, `setMesh` (réglages internes de MapLibre : à revérifier à chaque mise à jour de la bibliothèque).
+
+  - [ ] v1.10.3, reprise dans la v1.11.0 (1er janvier 2027, quatre remarques de Greg sur la 1.10.2, dont il juge la caméra « bien mieux ») : recul par défaut, vue d'ensemble finale, points hauts sans nom, freinage, et couleur par défaut (pente en trail et randonnée, allure sur route) ; reste, par Greg, le tag, la mise à jour du Synology et la vérification
+    - `followDistance`, `brake`, `HOLD_S` et `WIDE` dans `survol_scene.js` ; `frameAll` dans `survol.js`.
+
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 
 ## Commandes

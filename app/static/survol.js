@@ -16,11 +16,17 @@
   const TERRAIN = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png";
   const ign = (layer, format, style = "normal", grid = "PM") => "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="
     + layer + "&STYLE=" + style + "&TILEMATRIXSET=" + grid + "&FORMAT=" + format + "&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
+  // relief fin de l'IGN, altitudes brutes : LiDAR HD, puis RGE ALTI là où il n'est pas encore publié
+  const FINE_RELIEF = ["IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93", "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"]
+    .map((layer) => "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=" + layer
+      + "&STYLES=&FORMAT=" + encodeURIComponent("image/x-bil;bits=32") + "&CRS=EPSG:3857&BBOX={bbox}&WIDTH=256&HEIGHT=256");
+  const FINE_MESH = 192;                // mailles par tuile de relief (128 dans MapLibre)
   const EXAGGERATION = 1.3;
   // fonds préchargés le long du vol ; les serveurs bénévoles (topo, osm) ne le permettent pas
   const PRELOADED = ["photo", "hd", "plan"];
   const SHADED = ["hd", "topo"];        // ombres déjà dessinées sur la carte : pas d'ombrage en plus
   const BASE_ZOOM = 12;                 // couche de fond, chargée d'avance sous les photos nettes
+  const CARD_MS = 2200;                 // fiche d'un sommet, après la reprise du survol
   const ORBIT_S = 45;                   // durée de la rotation lente de la vue d'ensemble
   const VIEWS = {                       // caméra de suivi : inclinaison préférée, éloignement
     follow: { label: "Suivi", pitch: 66, far: 1 },
@@ -134,18 +140,22 @@
     const summits = T.summits || [];
 
     // ---------- scène : repère local, relief, trace posée sur le relief ----------
+    // relief fin : en France, sauf économiseur de données ou rendu sans carte graphique
+    const fine = inFrance && !lite && !navigator.connection?.saveData && typeof CompressionStream === "function";
     const cache = new scene.TileCache({
       photo: ign("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg"),
       plan: ign("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png"),
       // Plan IGN HD : arbres, bâtiments et ombres tirés du LiDAR, blanc là où il n'est pas encore publié
       hd: ign("IGNF_PLAN-IGN-HD", "image/jpeg", "PLAN-IGN-HD", "PM_6_18"),
       dem: TERRAIN,
-    }, { fallback: { hd: "plan" } });
+    }, { fallback: { hd: "plan" }, makers: fine ? { dem: scene.reliefMaker({ fine: FINE_RELIEF, coarse: TERRAIN }) } : {} });
     maplibregl.addProtocol("fly", cache.protocol);
     const frame = scene.localFrame(T.lon[n >> 1], T.lat[n >> 1]);
     const track = { x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) };
     for (let i = 0; i < n; i++) [track.x[i], track.y[i]] = frame.fromLngLat(T.lon[i], T.lat[i]);
-    const relief = await scene.loadRelief({ cache, frame, x: track.x, y: track.y, margin: 1500,
+    // relief connu jusque sous la caméra de suivi
+    const followMargin = Math.min(3500, scene.followDistance({ metres: (n - 1) * T.step_m, seconds: baseDuration }));
+    const relief = await scene.loadRelief({ cache, frame, x: track.x, y: track.y, margin: Math.max(1500, followMargin), maxzoom: fine ? 14 : 13,
                                             exaggeration: EXAGGERATION, onProgress: (p) => progress(p * 0.4) });
     const ground = relief.ground;
     for (let i = 0; i < n; i++) track.z[i] = ground(track.x[i], track.y[i]);
@@ -211,7 +221,7 @@
     let zoomOffset = 0;
     let mode = "overview";       // overview (vue d'ensemble), follow (suivi), free (à la main)
     let base = savedBase() || (inFrance ? "hd" : "topo");
-    let metric = "pace";
+    let metric = T.metric === "grade" && hasAlt ? "grade" : "pace";       // pente en trail, allure sur route
     let revealAll = true;        // toute la trace, ou seulement la partie parcourue
     let lastT = null, raf = null;
     const stops = summits.filter((s) => s.stop).map((s) => s.i);
@@ -240,17 +250,19 @@
     // (sur mobile, la légende est posée juste au-dessus du panneau et compte avec lui)
     const tops = [$(".fly-bottom").offsetTop, $(".fly-legend").offsetTop].filter((y) => y > size().height * 0.3);
     const panel = clamp(1 - (Math.min(...tops) - 8) / size().height, 0.15, 0.5);
+    const panelPx = panel * size().height;
+    // vue d'ensemble, cadrée pour l'écran du moment (le plein écran change ses proportions)
+    const frameAll = () => scene.planOverview({ track, ground, aspect: size().width / size().height,
+                                                shift: clamp(panelPx / size().height, 0.1, 0.5) });
+    let overview = frameAll();
     let plan = null, planKey = "", needs = {}, loadedUpTo = -1;
     function flight() {
       const duration = baseDuration / SPEEDS[speedIdx];
       const key = `${guided}/${speedIdx}/${zoomOffset}/${showSummits}`;
       if (plan && key === planKey) return plan;
-      // plus le survol va vite, plus la caméra prend de la hauteur : un écran défile en 4,5 s au moins,
-      // le mouvement reste lisible et les tuiles ont le temps d'arriver
-      const metres = (n - 1) * T.step_m;
       const v = VIEWS[guided];
-      const screen = clamp(metres / duration * 4.5, 480, 6000);
-      const distance = clamp(screen * 1.3 * v.far * 2 ** -zoomOffset, 250, 16000);
+      const distance = scene.followDistance({ metres: (n - 1) * T.step_m, seconds: baseDuration, speed: SPEEDS[speedIdx],
+                                              far: v.far, zoom: zoomOffset, whole: overview.d });
       const frac = plan ? tau / plan.duration : 0;
       const pauses = showSummits ? stops.map((i) => ({ t: i / (n - 1) * duration, hold: scene.holdFor(SPEEDS[speedIdx]) })) : [];
       plan = scene.planFlight({ track, ground, duration, distance, pitch: v.pitch, shift: panel * 0.6, stops: pauses });
@@ -263,7 +275,6 @@
     // part écoulée de l'arrêt où l'on se trouve : 0 avant, 1 une fois reparti
     const holdPart = () => hold ? 1 - hold.left / hold.total : held != null && Math.abs(f - held) < 1e-6 ? 1 : 0;
     const filmNow = () => flight().clock.film(tau, holdPart());
-    const overview = scene.planOverview({ track, ground, aspect: size().width / size().height, shift: panel });
     let orbit = 0, orbitLeft = 0;                  // rotation lente de la vue d'ensemble
     let cam = { ...overview };
     let shift = null;                              // écart à résorber : { from, start, duration }
@@ -376,7 +387,7 @@
           // OSM interdit le préchargement en masse : tuiles demandées par la carte seulement
           osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
                  maxzoom: 19, attribution: "© contributeurs OpenStreetMap" },
-          dem: { ...dem, attribution: "Relief : Mapzen, AWS Terrain Tiles" }, shade: dem,
+          dem: { ...dem, attribution: fine ? "Relief : IGN LiDAR HD, RGE ALTI, AWS Terrain Tiles" : "Relief : Mapzen, AWS Terrain Tiles" }, shade: dem,
         },
         layers: [
           { id: "bg", type: "background", paint: { "background-color": "#39423a" } },
@@ -473,13 +484,18 @@
       field("s-alt").textContent = `${fr(s.alt)} m`;
       field("s-more").textContent = [`km ${fr(km[i], 1)}`, chrono(T.time_s[i]), s.gain_m >= 20 ? `+${fr(s.gain_m)} m depuis le bas` : ""]
         .filter(Boolean).join(" · ");
+      clearTimeout(cardTimer);
       host.classList.add("is-summit");
       updateLabels();
     }
-    function endHold() {
-      if (!hold) return;
+    let cardTimer = null;
+    function endHold(linger = false) {
+      if (!hold) { if (!linger) { clearTimeout(cardTimer); host.classList.remove("is-summit"); } return; }
       hold = null;
-      host.classList.remove("is-summit");
+      // la fiche reste lisible un moment après la reprise ; elle s'efface tout de suite sur un saut
+      clearTimeout(cardTimer);
+      const hide = () => host.classList.remove("is-summit");
+      if (linger) cardTimer = setTimeout(hide, CARD_MS); else hide();
       updateLabels();
     }
     const layer = scene.trackLayer({ frame, track, dots, state: {
@@ -546,12 +562,23 @@
     }
 
     // appareil trop lent : la résolution baisse par paliers, la fluidité d'abord
-    let pixelRatio = ratio, slow = 0, seen = 0;
+    let pixelRatio = ratio, slow = 0, seen = 0, mesh = 128;
+    // maillage du relief fin ; deltaZoom 0 : altitudes de la tuile affichée, pas de celle deux fois plus grossière
+    function setMesh(size) {
+      if (!map.terrain) return;
+      mesh = size;
+      map.terrain.meshSize = size;
+      map.terrain.tileManager.deltaZoom = 0;
+      for (const m of Object.values(map.terrain._meshCache)) m.destroy?.();
+      map.terrain._meshCache = {};
+      map.triggerRepaint();
+    }
     function watchFps(dt) {
       seen++;
       if (dt > 0.03) slow++;
       if (seen < 60) return;
-      if (slow > 30 && pixelRatio > 0.8) { pixelRatio = Math.max(0.75, pixelRatio * 0.75); map.setPixelRatio(pixelRatio); }
+      if (slow > 30 && mesh > 128) setMesh(128);
+      else if (slow > 30 && pixelRatio > 0.8) { pixelRatio = Math.max(0.75, pixelRatio * 0.75); map.setPixelRatio(pixelRatio); }
       seen = slow = 0;
     }
 
@@ -562,8 +589,8 @@
       if (hold) {
         hold.left -= dt;
         if (hold.left > 0) return;
-        endHold();
-        rate = 0.12;                       // repart en douceur
+        endHold(true);
+        rate = 0.3;                        // repart en douceur, sans traîner
       }
       const stop = showSummits ? scene.nextStop(stops, f, held) : null;
       const stopAt = stop == null ? Infinity : stop / (n - 1) * p.duration;
@@ -572,10 +599,10 @@
       const film = filmNow();
       const ready = readyAt(Math.min(film + 0.8, p.clock.total)) && readyAt(film) && performance.now() - shownAt < 700;
       const goal = mode === "free" || ready ? 1 : 0.1;
-      const ending = clamp((p.duration - tau) / 1.5, 0.15, 1);
+      const slowing = Math.min(scene.brake(Math.min(stopAt, p.duration) - tau), scene.paceAt(p, tau));
       const approach = shift && shift.total > 2 ? clamp(0.15 + 0.85 * (1 - shift.left / shift.total), 0, 1) : 1;
       rate += (goal * approach - rate) * (1 - Math.exp(-dt / 0.45));
-      tau = Math.min(p.duration, stopAt, tau + dt * rate * ending * scene.brake(stopAt - tau) * scene.paceAt(p, tau));
+      tau = Math.min(p.duration, stopAt, tau + dt * rate * slowing);
       f = tau / p.duration * (n - 1);
       if (stop != null && tau >= stopAt - 1e-9) { f = stop; startHold(stop); return; }
       if (tau >= p.duration - 0.01) finish();
@@ -645,7 +672,13 @@
       held = null;
       f = n - 1; tau = flight().duration;
       revealAll = true;
-      if (mode === "free") { updateHud(true); return; }
+      // vue libre comprise : le survol se termine toujours sur le parcours entier
+      if (mode === "free") { map.stop(); readCamera(); }
+      if (view === "free") {
+        view = guided;
+        host.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+      }
+      overview = frameAll();
       // recul jusqu'à la vue d'ensemble, face au côté déjà visible, puis rotation lente
       setMode("overview");
       orbit = 0;
@@ -683,7 +716,7 @@
     for (const e of ["dragstart", "rotatestart", "pitchstart", "zoomstart"]) map.on(e, (ev) => { if (ev.originalEvent) toFree(); });
     // en suivi, la molette (avec Ctrl, ou seule en plein écran) rapproche ou éloigne la caméra
     let wheelSum = 0;
-    function changeZoom(d) { zoomOffset = clamp(zoomOffset + d, -2.5, 2); follow(0.9); }
+    function changeZoom(d) { zoomOffset = clamp(zoomOffset + d, -2, 3); follow(0.9); }
     map.getContainer().addEventListener("wheel", (e) => {
       if (mode !== "follow") return;
       const full = document.fullscreenElement === host || host.classList.contains("fly-max");
@@ -843,7 +876,7 @@
       full ? map.cooperativeGestures.disable() : map.cooperativeGestures.enable();
       setTimeout(resize, 60);
     });
-    function resize() { map.resize(); needs = {}; loadedUpTo = -1; drawProfile(); if (mode !== "free") map.jumpTo(cameraOptions(cam)); }
+    function resize() { map.resize(); needs = {}; loadedUpTo = -1; drawProfile(); if (mode === "overview") { overview = frameAll(); glide(0.6); wake(); } if (mode !== "free") map.jumpTo(cameraOptions(cam)); }
     new ResizeObserver(() => resize()).observe(host);
     // téléphone : fiche d'un sommet posée juste au-dessus du panneau, déplié ou non
     new ResizeObserver(() => $(".fly-summit").style.setProperty("--panel",
@@ -859,6 +892,7 @@
     for (const id of ["photo", "photo-low", "plan", "plan-low", "hd", "hd-low", "dem", "shade"]) map.getSource(id).calculateTileZoom = scene.tileZoom;
     map.addLayer(layer);
     if (lite && map.terrain) map.terrain.qualityFactor = 1;       // textures du relief moins fines
+    if (fine) setMesh(FINE_MESH);
     setMetric(metric);
     setBase(base);
     if (!map.loaded()) await Promise.race([new Promise((ok) => map.once("idle", ok)), new Promise((ok) => setTimeout(ok, 2500))]);

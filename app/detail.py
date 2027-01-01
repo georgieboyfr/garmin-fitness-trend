@@ -16,6 +16,7 @@ from .elevation import median_filter, resample, series_distance
 from .elevation_job import dem_profile_path
 from .metrics import _seconds
 from .series import read_series, series_path
+from .sports import MOUNTAIN_TYPES
 from .stats import (
     DISTANCE_LABELS,
     DURATION_LABELS,
@@ -304,4 +305,9 @@ def flyover_data(config, conn, activity_id: int) -> dict | None:
         data["summits"] = summits.of_track(data["lat"], data["lon"], data["alt"], data["step_m"],
                                            summits.places_for(conn, data["lat"], data["lon"]),
                                            summits.climb_tops(conn))
+        # trail ou randonnée : couleur selon la pente ; route : selon l'allure
+        a = conn.execute("SELECT a.activity_type, m.terrain FROM activities a LEFT JOIN activity_metrics m"
+                         " ON m.activity_id = a.id WHERE a.id=?", (activity_id,)).fetchone()
+        mountain = a and (a["terrain"] == "trail" or a["activity_type"] in MOUNTAIN_TYPES)
+        data["metric"] = "grade" if mountain else "pace"
     return data

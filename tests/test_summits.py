@@ -26,11 +26,14 @@ def hills(*tops, length=1500.0, low=200.0):
     return LAT0 + y / M_LAT, np.full(y.size, LON0), z
 
 
-def test_high_points_without_any_name():
-    lat, lon, alt = hills(500, 230, 420)                            # 30 m de relief : pas un sommet
+def test_without_a_name_only_the_highest_point_counts():
+    lat, lon, alt = hills(420, 230, 500, 480)                       # 30 m de relief : pas un sommet
     found = summits.of_track(lat, lon, alt, STEP)
     assert [(s["alt"], s["gain_m"], s["kind"], s["name"], s["stop"]) for s in found] == [
-        (500, 300, "high", None, True), (420, 220, "high", None, True)]
+        (500, 300, "high", None, True)]
+    # un point haut nommé reste, même plus bas
+    named = summits.of_track(lat, lon, alt, STEP, [place(0, 750)])
+    assert [(s["name"], s["alt"]) for s in named] == [("Mont Essai", 420), (None, 500)]
     assert summits.of_track(lat, lon, [None] * lat.size, STEP) == []
     assert summits.of_track(lat, lon, np.full(lat.size, 200.0), STEP) == []
 
@@ -66,7 +69,8 @@ def test_one_stop_per_place_none_at_the_ends_eight_at_most():
     z = np.interp(back, [0, 750, 1000, 1500], [200, 500, 300, 200])
     found = summits.of_track(lat[i], lon[i], z, STEP)
     assert [s["stop"] for s in found] == [True, False, False]               # repassé : étiquette seule
-    many = summits.of_track(*hills(*range(300, 420, 10)), STEP)
+    tops = [place(0, 750 + 1500 * k, f"Mont {k}") for k in range(12)]
+    many = summits.of_track(*hills(*range(300, 420, 10)), STEP, tops)
     assert len(many) == 12 and sum(s["stop"] for s in many) == 8 and not many[0]["stop"]
     lat, lon, alt = hills(500)
     near_start = summits.of_track(lat, lon, alt, STEP, [place(0, 50, "Départ")])
@@ -126,6 +130,20 @@ def test_job_asks_once_per_square_then_the_flyover_has_names(one_run, config):
     climbs_job.rename(one_run, climb["id"], "Ma butte")
     assert detail.flyover_data(config, one_run, 2)["summits"][0]["name"] == "Ma butte"
     assert summits.SummitJob(config, post).run(one_run, NOW + timedelta(days=366)) >= 1     # un an après
+
+
+def test_flyover_colour_by_slope_on_trails_by_pace_on_roads(one_run, config):
+    metric = lambda: detail.flyover_data(config, one_run, 1)["metric"]  # noqa: E731
+    for terrain, kind, want in (("road", "running", "pace"), ("trail", "running", "grade"),
+                                ("road", "trail_running", "grade"), ("road", "hiking", "grade")):
+        with one_run:
+            one_run.execute("UPDATE activity_metrics SET terrain=? WHERE activity_id=1", (terrain,))
+            one_run.execute("UPDATE activities SET activity_type=? WHERE id=1", (kind,))
+        assert metric() == want
+    with one_run:
+        one_run.execute("UPDATE activities SET activity_type='running' WHERE id=1")
+        one_run.execute("DELETE FROM activity_metrics WHERE activity_id=1")
+    assert metric() == "pace"                                       # métriques pas encore calculées
 
 
 def test_job_waits_when_refused_and_can_be_off(one_run, config):
