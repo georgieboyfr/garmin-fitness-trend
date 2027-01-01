@@ -72,7 +72,8 @@ const BEARINGS = 24, PITCHES = [71, 64, 56, 46, 34];
 export const STEP_S = 0.1;                   // pas du plan de vol (s)
 const CLEARANCE_M = 55;                      // hauteur minimale de l'œil au-dessus du sol
 
-const SIDE = 0.7;                            // préférence pour l'œil côté aval (versant vu de face)
+const FACE = 8;                              // poids du versant vu de face, œil côté vallée
+const TRACE = 1.5;                           // poids de chaque point du tracé caché autour du coureur
 const TURN = 17, TILT = 13;                  // vitesses de rotation et d'inclinaison confortables (°/s)
 const SLOWEST = 0.5;                         // ralenti du coureur pendant que la caméra change de côté
 
@@ -135,24 +136,40 @@ export function planFlight({ track, ground, duration, distance, pitch, shift = 0
     return known;
   };
 
+  // versant où se trouve le coureur, d'après le sol sur quelques secondes de parcours : direction de la
+  // montée (ux, uy) et force de 0 (plat, ou crête : les deux pentes s'annulent) à 1 (versant franc)
+  const flank = (t) => {
+    let gx = 0, gy = 0;
+    const e = 70, around = [-1.5, 0, 1.5, 3];
+    for (const dt of around) {
+      const [x, y] = pointAt(t + dt);
+      gx += (ground(x + e, y) - ground(x - e, y)) / (2 * e * around.length);
+      gy += (ground(x, y + e) - ground(x, y - e)) / (2 * e * around.length);
+    }
+    const m = Math.hypot(gx, gy);
+    return { ux: gx / (m || 1), uy: gy / (m || 1), force: clamp((m - 0.12) / 0.25, 0, 1) };
+  };
+  /** Côté de l'œil pour un cap : 1 en pleine vallée, face au versant ; -1 en amont, versant de dos. */
+  const facing = (v, bearing) => Math.sin(bearing * RAD) * v.ux + Math.cos(bearing * RAD) * v.uy;
+
   const views = new Map();                   // notes des 120 vues d'un instant, communes aux deux passes
   const score = (t, heading) => {
     const key = `${t.toFixed(2)}/${heading.toFixed(1)}`;
     if (views.has(key)) return views.get(key);
     const own = new Float64Array(BEARINGS * PITCHES.length), c = target(t);
-    const seen = [[pointAt(t), 5], [pointAt(t + 2), 2], [pointAt(t + 4), 1]];
-    const g = 180;                           // pente générale du versant
-    const gx = (ground(c[0] + g, c[1]) - ground(c[0] - g, c[1])) / (2 * g);
-    const gy = (ground(c[0], c[1] + g) - ground(c[0], c[1] - g)) / (2 * g);
+    // le coureur d'abord, puis le tracé autour de lui : ce qu'il vient de parcourir et ce qui suit
+    const seen = [0, 1.5, 3, 4.5, -1.5, -3, -5, -7].filter((dt) => t + dt >= 0 && t + dt <= duration).map((dt) => pointAt(t + dt));
+    const v = flank(t);
     for (let i = 0; i < BEARINGS; i++) {
       const bearing = i * 360 / BEARINGS, rel = Math.abs(wrap180(bearing - heading));
-      const uphill = -Math.sin(bearing * RAD) * gx - Math.cos(bearing * RAD) * gy;   // œil côté amont
+      // sur un versant, le voir de face prime sur la vue de derrière
+      const aim = (1 - 0.8 * v.force) * (Math.max(0, rel - 15) / 55) ** 2 + FACE * v.force * (1 - facing(v, bearing)) / 2;
       for (let j = 0; j < PITCHES.length; j++) {
         const eye = eyeOf({ x: c[0], y: c[1], z: c[2], d: distance, b: bearing, p: PITCHES[j] });
-        let v = (Math.max(0, rel - 15) / 55) ** 2 + ((PITCHES[j] - pitch) / 20) ** 2 + SIDE * clamp(uphill, -0.8, 0.8);
-        v += 6 * clamp((ground(eye[0], eye[1]) + CLEARANCE_M * 1.5 - eye[2]) / 60, 0, 1);
-        for (const [p, w] of seen) v += w * (w === 5 ? 1.6 * hides(ground, p, eye) : occlusion(ground, p, eye));
-        own[i * PITCHES.length + j] = v;
+        let note = aim + ((PITCHES[j] - pitch) / 20) ** 2;
+        note += 6 * clamp((ground(eye[0], eye[1]) + CLEARANCE_M * 1.5 - eye[2]) / 60, 0, 1);
+        seen.forEach((p, k) => { note += (k ? TRACE : 8) * hides(ground, p, eye); });
+        own[i * PITCHES.length + j] = note;
       }
     }
     views.set(key, own);
@@ -191,20 +208,21 @@ export function planFlight({ track, ground, duration, distance, pitch, shift = 0
     for (let k = 1; k < K; k++) kb[k] = kb[k - 1] + wrap180(kb[k] - kb[k - 1]);     // sans saut à 360°
     const F = Math.ceil(clock.total / STEP_S) + 1;
     const fine = (arr, sigmaS) => smooth(Float64Array.from({ length: F }, (_, i) => sample(arr, Math.min(i * STEP_S, clock.total))), sigmaS / STEP_S);
-    return { F, b: fine(kb, 1.3), p: fine(kp, 1.3) };
+    return { F, b: fine(kb, 1.8), p: fine(kp, 1.3) };
   };
 
-  // première passe à vitesse constante : où la caméra tourne-t-elle vite, ou filme-t-elle de côté ?
+  // première passe à vitesse constante : où la caméra tourne-t-elle vite, ou reste-t-elle mal placée ?
   const even = new Float64Array(N).fill(1);
   let clock = clockOf(duration, even, stops), shot = film(clock);
   known = 0;
   const need = even.map((_, i) => {
-    const t = time(i), w = clock.film(t, 1) / STEP_S;
+    const t = time(i), w = clock.film(t, 1) / STEP_S, b = sample(shot.b, w), v = flank(t);
     const turn = Math.abs(sample(shot.b, w + 5) - sample(shot.b, w - 5));          // °/s
-    const off = Math.abs(wrap180(sample(shot.b, w) - headingAt(t, false)));
-    // de côté sans tourner : lacets dont la caméra garde l'axe, inutile de ralentir
+    const off = (1 - v.force) * clamp((Math.abs(wrap180(b - headingAt(t, false))) - 50) / 30, 0, 1)
+      + v.force * clamp(0.3 - facing(v, b), 0, 1);
+    // mal placée sans tourner : lacets dont la caméra garde l'axe, inutile de ralentir
     const swing = Math.abs(sample(shot.b, w + 40) - sample(shot.b, w - 40));
-    return Math.max(clamp((turn - 7) / 9, 0, 1), clamp((off - 50) / 30, 0, 1) * clamp((swing - 15) / 30, 0, 1));
+    return Math.max(clamp((turn - 7) / 9, 0, 1), off * clamp((swing - 15) / 30, 0, 1));
   });
   const calm = smooth(need, 0.8 / STEP_S);
   const pace = calm.map((v) => 1 - (1 - SLOWEST) * clamp(v, 0, 1));

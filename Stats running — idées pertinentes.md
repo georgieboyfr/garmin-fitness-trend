@@ -764,5 +764,6 @@ Audit de l'existant et plan module par module, validés avant la phase 1.
   - Envoyé à Overpass : des carrés de 0,1°, la précision retenue pour la météo ; désactivable (`SUMMITS=0`).
   - Coureur toujours visible (remarque de Greg du 1er janvier 2027) : le plan de vol refuse que le relief passe devant lui, avec 3 m de marge, quitte à redresser la caméra.
   - Caméra aux changements de versant (remarque de Greg du 1er janvier 2027, v1.10.1) : le coureur ralentit jusqu'à moitié pendant qu'elle change de côté, rotation visée 17°/s au plus ; aucun balayage à l'arrêt, elle s'y tourne vers la suite ; lacets courts non suivis. À valider sur de vraies sorties.
+  - Versant toujours de face et tracé visible (remarque de Greg du 1er janvier 2027, v1.10.2, remplace la préférence pour la vue de derrière) : œil côté vallée sur un versant, demi-tour commencé avant la crête ; vue de derrière sur le plat et les crêtes seulement.
   - Plan IGN HD par défaut en France (demande de Greg du 1er janvier 2027), sauf autre choix déjà retenu sur l'appareil.
   - Fonds de carte (demande de Greg du 1er janvier 2027, OSM et IGN jugés limités en 3D) : Plan IGN HD et OpenTopoMap. Écartés : sentiers balisés de l'IGN (licence propre, comme le SCAN 25) et OpenHikingMap (serveur bénévole limité, préchargement interdit).
