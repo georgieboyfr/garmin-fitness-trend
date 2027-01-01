@@ -17,5 +17,9 @@ RUNNING_TYPES = frozenset({
 })
 
 
+# sorties en montagne par nature, même peu pentues (couleur par défaut du survol 3D)
+MOUNTAIN_TYPES = frozenset({"trail_running", "hiking", "mountaineering"})
+
+
 def is_running(activity_type: str | None) -> bool:
     return activity_type in RUNNING_TYPES

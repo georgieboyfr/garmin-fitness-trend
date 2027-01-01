@@ -52,7 +52,8 @@ affichage essentiel ou détaillé)
   relief (photos aériennes IGN, Plan IGN HD ou classique, OpenTopoMap) : trace colorée selon l'allure, la FC, la
   pente ou l'altitude, dévoilée au fil du survol, caméra dont l'angle est choisi d'avance selon
   le relief (coureur toujours visible, sans à-coups dans les lacets), tuiles préchargées,
-  profil cliquable, plein écran ; arrêt aux sommets et aux cols avec leur nom et leur altitude (v1.10).
+  profil cliquable, plein écran ; court arrêt aux sommets et aux cols avec leur nom et leur altitude, versant vu de face,
+  couleur par défaut selon la pente en trail et l'allure sur route, vue du parcours entier à la fin (v1.10).
   Noms : ceux de tes montées, sinon © contributeurs OpenStreetMap (ODbL), demandés par carrés d'environ
   10 km à l'API Overpass ; `SUMMITS=0` dans le `.env` pour s'en passer.
 - **Performance** : records route et trail sur 1 km à marathon (top 10, par année), courbe
@@ -289,8 +290,8 @@ construit l'image pour amd64 et arm64 et la publie sur
 - Séances sur la montre : l'envoi passe par l'API non officielle de Garmin Connect ; seules les séances
   de la semaine en cours s'envoient, une par une. Celles déjà faites restent dans ta bibliothèque
   Garmin tant que tu ne les y supprimes pas.
-- Sommets du survol : points hauts d'au moins 40 m de relief sur la sortie, sommets et cols nommés à moins
-  de 60 m. Les noms arrivent quelques minutes après la mise à jour, et manquent si OpenStreetMap n'en a pas.
+- Sommets du survol : points hauts nommés d'au moins 40 m de relief, sommets et cols nommés à moins de 60 m,
+  et le point le plus haut du parcours même sans nom. Les noms arrivent quelques minutes après la mise à jour, et manquent si OpenStreetMap n'en a pas.
 - Survol 3D : il faut une connexion Internet (tuiles IGN, OpenTopoMap, OSM et relief AWS Terrarium, d'une
   résolution d'environ 30 m : crêtes fines adoucies) et une carte graphique pour qu'il soit
   fluide (WebGL 2 ; rendu allégé sinon).

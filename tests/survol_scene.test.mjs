@@ -103,8 +103,49 @@ test("arrêts : prochain sommet, pas deux fois le même, reprise après un saut"
   assert.equal(s.nextStop([100, 300], 301, 300), null);
   assert.equal(s.nextStop([100, 300], 50, null), 100);          // retour en arrière sur le profil
   assert.equal(s.nextStop([], 0, null), null);
-  assert.ok(s.brake(5) === 1 && s.brake(0.7) < 1 && s.brake(0) > 0 && s.brake(Infinity) === 1);
-  assert.ok(s.holdFor(1) > s.holdFor(4) && s.holdFor(8) >= 1.6);
+  assert.ok(s.brake(5) === 1 && s.brake(0.2) < 1 && s.brake(0) > 0 && s.brake(Infinity) === 1);
+  assert.ok(s.holdFor(1) > s.holdFor(4) && s.holdFor(8) >= 1.2 && s.holdFor(1) <= 2);
+});
+
+test("freinage avant un arrêt : court, régulier, sans ramper", () => {
+  let left = 2, wall = 0, before = 1, jump = 0;
+  while (left > 1e-4 && wall < 10) {
+    const v = s.brake(left);
+    jump = Math.max(jump, before - v); before = v;
+    left -= v / 60; wall += 1 / 60;
+  }
+  assert.ok(wall < 2.7, `deux secondes de parcours en ${wall.toFixed(1)} s`);
+  assert.ok(jump < 0.06, `à-coup ${jump.toFixed(2)}`);
+});
+
+test("recul du suivi : large, stable d'une vitesse à l'autre, plus près que la vue d'ensemble", () => {
+  const run = { metres: 7000, seconds: 48 }, d = s.followDistance(run);
+  assert.ok(d > 2000 && d < 3000, String(d));
+  assert.equal(s.followDistance({ ...run, speed: 2 }), d);
+  assert.ok(s.followDistance({ ...run, speed: 8 }) > d);                        // défilement encore lisible
+  assert.ok(s.followDistance({ ...run, far: 1.9 }) > 1.5 * d);
+  assert.ok(Math.abs(s.followDistance({ ...run, zoom: 1 }) - d / 2) < 1e-6);
+  assert.equal(s.followDistance({ ...run, whole: 2000 }), 1200);                // petite boucle
+  assert.ok(s.followDistance({ metres: 160000, seconds: 150 }) < 7000);
+});
+
+test("vue d'ensemble : toute la trace à l'écran, en carte comme en plein écran, même en tournant", () => {
+  const track = trackOn(flat, line(300, 10));
+  for (const [width, height] of [[356, 480], [390, 800], [1200, 600]]) {
+    const shift = 180 / height, o = s.planOverview({ track, ground: flat, aspect: width / height, shift });
+    for (const turn of [0, 90, 225]) {
+      const cam = { ...o, b: o.b + turn }, eye = s.eyeOf(cam), R = Math.PI / 180;
+      const fwd = [cam.x - eye[0], cam.y - eye[1], cam.z - eye[2]].map((v) => v / cam.d);
+      const right = [Math.cos(cam.b * R), -Math.sin(cam.b * R), 0];
+      const up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
+      const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], k = Math.tan(s.FOV / 2 * R);
+      for (const i of [0, 75, 150, 225, 299]) {
+        const v = [track.x[i] - eye[0], track.y[i] - eye[1], track.z[i] - eye[2]], far = dot(v, fwd);
+        const px = dot(v, right) / far / k / (width / height), py = dot(v, up) / far / k;
+        assert.ok(Math.abs(px) <= 1 && Math.abs(py) <= 1 - shift, `${width}x${height} à ${turn}° : ${px.toFixed(2)}, ${py.toFixed(2)}`);
+      }
+    }
+  }
 });
 
 test("arrêt : la caméra part du plan de vol et y revient, sans balayage", () => {

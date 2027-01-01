@@ -261,18 +261,20 @@ export function filmAt(plan, w) {
 export const paceAt = (plan, t) => sample(plan.pace, t / STEP_S);
 
 // ---------- arrêts aux sommets ----------
-export const HOLD_S = 3.2;                   // durée d'un arrêt à vitesse 1
-const SLOW_S = 1.4;                          // ralentissement avant l'arrêt, puis reprise
+export const HOLD_S = 1.8;                   // durée d'un arrêt à vitesse 1
+const SLOW_S = 0.5;                          // dernières secondes de course freinées : une seconde de film
+const WIDE = 2.8;                            // recul du suivi : le coureur dans son versant, pas le sentier seul
 const PULL = 0.22;                          // recul pendant l'arrêt
 
 /** Durée d'un arrêt selon la vitesse du survol : plus court quand on va vite, jamais expédié. */
-export const holdFor = (speed) => clamp(HOLD_S / Math.sqrt(Math.max(speed, 1)), 1.6, HOLD_S);
+export const holdFor = (speed) => clamp(HOLD_S / Math.sqrt(Math.max(speed, 1)), 1.2, HOLD_S);
 
 /** Prochain arrêt : premier sommet devant la position f, sauf celui où l'on vient de s'arrêter. */
 export const nextStop = (stops, f, held) => stops.find((i) => i >= f - 1e-6 && i !== held) ?? null;
 
-/** Part de la vitesse (0 à 1) à `left` secondes du prochain arrêt. */
-export const brake = (left) => clamp(left / SLOW_S, 0.12, 1);
+/** Part de la vitesse (0 à 1) à `left` secondes du prochain arrêt : décélération constante, donc courte
+    et sans ramper (une vitesse proportionnelle à la distance restante mettrait 4 s à s'arrêter). */
+export const brake = (left) => clamp(Math.sqrt(Math.max(0, left) / SLOW_S), 0.1, 1);
 
 /** Caméra pendant l'arrêt (u de 0 à 1) : elle vise le sommet `top` (x, y, z) et prend du recul, puis
     revient au plan de vol. Le cap reste celui du plan, qui la tourne déjà vers la suite du parcours :
@@ -290,6 +292,15 @@ export function holdClear({ plan, t, top, ground }) {
     const eye = eyeOf(holdPose(planAt(plan, t, u), u, top));
     return hides(ground, me, eye) === 0 && eye[2] > ground(eye[0], eye[1]) + CLEARANCE_M;
   });
+}
+
+/** Distance de la caméra de suivi (m). metres : longueur du parcours ; seconds : durée du survol à
+    vitesse 1 ; whole : distance de la vue d'ensemble, dont le suivi reste nettement plus près.
+    Même recul à toutes les vitesses, sauf aux plus rapides : un écran défile en 4,5 s au moins. */
+export function followDistance({ metres, seconds, speed = 1, far = 1, zoom = 0, whole = Infinity }) {
+  const screen = (v) => clamp(metres / seconds * v * 4.5, 480, 6000) * 1.3;
+  const d = Math.min(Math.max(WIDE * Math.min(screen(1), 1600), screen(speed)) * far, whole * (far > 1 ? 0.85 : 0.6));
+  return clamp(d * 2 ** -zoom, 250, 16000);
 }
 
 /** Vue d'ensemble : distance qui cadre la trace, cap et inclinaison qui en cachent le moins. */

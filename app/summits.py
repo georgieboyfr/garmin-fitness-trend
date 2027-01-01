@@ -6,7 +6,8 @@ Sommets d'une sortie (fonctions pures) :
 - sommets et cols nommés d'OpenStreetMap, à NEAR_M au plus de la trace, même sans point haut marqué.
 Nom d'un point haut, dans l'ordre : celui donné par le coureur à la montée qui y mène (page
 Performance), le sommet ou le col le plus proche, puis un fort, un belvédère ou un refuge. Sans nom,
-l'altitude suffit. Un lieu repassé garde son étiquette, mais le survol ne s'y arrête qu'une fois.
+seul le point le plus haut du parcours est gardé, avec son altitude. Un lieu repassé garde son
+étiquette, mais le survol ne s'y arrête qu'une fois.
 
 Lieux nommés (planificateur, hors synchro et hors affichage) : demandés à l'API Overpass par carrés de
 0,1° (environ 10 km), la même précision que la météo ; jamais la trace, la date ni l'heure. Un carré
@@ -224,6 +225,10 @@ def of_track(lat, lon, alt, step_m: float, places=(), tops=()) -> list[dict]:
                          and _gap(lat[j], lon[j], {"lat": lat[i], "lon": lon[i]}) <= SAME_PLACE_M), None)
             if twin is None:
                 found[i] = {"kind": p["kind"], "name": p["name"], "place": p, "prominence": 0.0}
+    summit = int(np.argmax(alt))
+    peak = {"lat": lat[summit], "lon": lon[summit]}
+    # un point haut sans nom n'a d'intérêt que s'il est le plus haut du parcours
+    found = {i: s for i, s in found.items() if s["name"] or _gap(lat[i], lon[i], peak) <= SAME_PLACE_M}
     lows = [k for k, v in zip(pts, pts[1:], strict=False) if alt[v] > alt[k]]
     out, kept = [], []
     last = lat.size - 1
