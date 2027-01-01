@@ -38,16 +38,20 @@
     }
   });
 
-  // ---------- carte : Plan IGN (France), photos aériennes, OpenStreetMap ----------
+  // ---------- carte : Plan IGN et Plan IGN HD (France), photos aériennes, OpenTopoMap, OpenStreetMap ----------
   let hoverMarker = null;
   if (P.track.length && window.L) {
-    const ign = (layer, format) => L.tileLayer(
+    const ign = (layer, format, style = "normal", grid = "PM") => L.tileLayer(
       "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=" + layer
-      + "&STYLE=normal&TILEMATRIXSET=PM&FORMAT=" + format + "&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+      + "&STYLE=" + style + "&TILEMATRIXSET=" + grid + "&FORMAT=" + format + "&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
       { maxZoom: 19, maxNativeZoom: 18, attribution: "&copy; IGN" });
     const layers = {
       "Plan IGN": ign("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png"),
+      "Plan IGN HD": ign("IGNF_PLAN-IGN-HD", "image/jpeg", "PLAN-IGN-HD", "PM_6_18"),
       "Photos aériennes": ign("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg"),
+      "OpenTopoMap": L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png",
+        { maxZoom: 19, maxNativeZoom: 17,
+          attribution: "&copy; contributeurs OpenStreetMap, SRTM | &copy; OpenTopoMap (CC-BY-SA)" }),
       "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         { maxZoom: 19, attribution: "&copy; contributeurs OpenStreetMap" }),
     };

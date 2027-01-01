@@ -495,6 +495,27 @@ body.fly-lock { overflow: hidden; }
 .fly .maplibregl-ctrl-group { transition: opacity 0.6s ease; }
 .fly-controls { max-height: 160px; transition: opacity 0.4s ease, max-height 0.5s ease, margin-top 0.5s ease; overflow: hidden; }
 .fly.is-immersed .fly-controls { opacity: 0; max-height: 0; margin-top: 0; }
+/* sommets : étiquette plantée sur le relief, fiche pendant l'arrêt */
+.fly-peak { pointer-events: none; }
+.fly-peak span {
+  display: block; margin-bottom: 26px; padding: 2px 8px; border-radius: 99px; white-space: nowrap;
+  background: rgba(14, 17, 22, 0.78); color: #f8f9fa; font-size: 12px; font-weight: 650; position: relative;
+  visibility: hidden; transform: translateY(8px); transition: transform 0.5s ease, background 0.3s ease, color 0.3s ease;
+}
+.fly-peak span::after { content: ""; position: absolute; left: calc(50% - 1px); top: 100%; width: 2px; height: 24px; background: #fab005; }
+.fly-peak.is-on span { visibility: visible; transform: none; }
+.fly-peak.is-here span { background: #fab005; color: #111418; }
+.fly-summit {
+  top: 12px; left: 50%; max-width: min(60%, 420px); padding: 10px 18px; text-align: center; display: grid; gap: 1px;
+  transform: translate(-50%, -8px); pointer-events: none; transition: opacity 0.45s ease, transform 0.45s ease;
+}
+.fly.is-ready .fly-summit { opacity: 0; }
+.fly.is-ready.is-summit .fly-summit { opacity: 1; transform: translate(-50%, 0); }
+.fly.is-summit .fly-legend { opacity: 0; }
+.fly-summit small { color: #ced4da; font-size: 12px; }
+.fly-summit b { font-size: 17px; line-height: 1.2; }
+.fly-summit b:empty { display: none; }
+.fly-summit span { font-size: 26px; font-weight: 750; color: #ffd43b; font-variant-numeric: tabular-nums; line-height: 1.15; }
 @media (prefers-reduced-motion: reduce) { .fly * { transition: none !important; } }
 .fly .maplibregl-ctrl-top-right { top: 4px; right: 4px; }
 .fly .maplibregl-ctrl-group { background: rgba(14, 17, 22, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); }
@@ -503,15 +524,30 @@ body.fly-lock { overflow: hidden; }
 .fly .maplibregl-ctrl-attrib { font-size: 10px; }
 .fly .maplibregl-cooperative-gesture-screen { z-index: 5; font-size: 16px; }
 @media (max-width: 640px) {
-  .fly-stats { padding: 8px 10px; min-width: 0; }
-  .fly-km b { font-size: 24px; }
-  .fly-stats dl { font-size: 12px; gap: 1px 10px; }
+  /* bandeau fin : le coureur, souvent haut dans l'image près d'un sommet, ne passe pas dessous */
+  .fly-stats { top: 8px; left: 8px; right: 48px; padding: 5px 10px; min-width: 0; display: flex; align-items: center; gap: 10px; }
+  .fly-km { flex-direction: column; align-items: flex-start; gap: 0; }
+  .fly-km b { font-size: 20px; }
+  .fly-km span { font-size: 10px; line-height: 1; }
+  .fly-stats dl { margin: 0; flex: 1; display: flex; justify-content: space-between; gap: 6px; font-size: 11px; }
+  .fly-stats dl div { display: flex; flex-direction: column; }
+  .fly-stats dt { font-size: 10px; }
+  .fly-stats dd { text-align: left; white-space: nowrap; }
+  .fly-summit { top: auto; bottom: var(--panel, 80px); width: max-content; max-width: 88%; padding: 6px 14px; }
+  .fly-summit span { font-size: 22px; }
   .fly-legend { top: auto; bottom: 176px; left: auto; right: 12px; transform: none; min-width: 130px; }
   .fly-bottom { left: 8px; right: 8px; bottom: 8px; padding: 6px 8px; }
   .fly-profile { height: 44px; }
   .fly-sep, .fly-grow { display: none; }
   .fly-controls { gap: 4px; }
+  /* trois lignes : lecture et vue, mesure et sommets, fond et zoom */
+  .fly-controls > * { order: 2; }
+  .fly-play, .fly-controls [data-act="speed"], .fly-controls [data-group="view"] { order: 0; }
+  .fly-controls [data-act="full"] { order: 1; }
+  .fly-controls .fly-chip { padding: 0 8px; }
 }
+
+@media (max-width: 380px) { .fly-controls .fly-chip { padding: 0 6px; } .fly-controls .fly-btn { padding: 0 8px; } .fly-km b { font-size: 17px; } .fly-stats { gap: 7px; } .fly-stats dl { gap: 4px; font-size: 10.5px; } }
 
 .chart-zones { height: 170px; }
 .subhead { margin-top: 14px; }
