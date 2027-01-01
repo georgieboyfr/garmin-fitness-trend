@@ -86,3 +86,19 @@ def test_point_count_is_capped():
     t, lat, lon, d = track(np.arange(0, 100_000, 5.0), np.zeros(20_000))
     f = flyover.flyover(t, lat, lon, d)
     assert len(f["lat"]) <= flyover.MAX_POINTS and f["step_m"] > 20
+
+
+def test_running_gain_ends_on_the_retained_total():
+    up, down = np.linspace(200, 500, 100), np.linspace(500, 200, 100)
+    alt = np.concatenate([np.full(50, 200.0), up, down, up])
+    g = flyover.running_gain(alt, 630.0)
+    assert g[0] == g[49] == 0 and abs(g[-1] - 630) < 1e-9
+    assert np.all(np.diff(g) >= 0) and np.ptp(g[150:250]) < 1e-9          # rien en descente
+    assert abs(g[149] - 315) < 1e-6                                       # moitié au premier sommet
+    noise = 200 + np.random.default_rng(0).normal(0, 0.3, 400)
+    flat = flyover.running_gain(noise, 12.0)
+    assert abs(flat[-1] - 12) < 1e-9 and 3 < flat[200] < 9
+    alt[10:20] = np.nan
+    assert np.isfinite(flyover.running_gain(alt, 600.0)).all()
+    assert flyover.running_gain(np.full(5, np.nan), 100.0) is None
+    assert flyover.running_gain(np.full(5, 200.0), 0.0).tolist() == [0.0] * 5

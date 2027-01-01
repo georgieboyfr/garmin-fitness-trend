@@ -50,7 +50,7 @@ affichage essentiel ou détaillé)
   rejoué sur sa propre trace (forme de la veille et d'aujourd'hui) face au temps réel, en
   écart cumulé ou en temps de passage le long du parcours. **Survol 3D** du parcours sur le
   relief (photos aériennes IGN, Plan IGN HD ou classique, OpenTopoMap) : trace colorée selon l'allure, la FC, la
-  pente ou l'altitude, dévoilée au fil du survol, caméra dont l'angle est choisi d'avance selon
+  pente ou l'altitude, dévoilée au fil du survol, D+ cumulé, caméra dont l'angle est choisi d'avance selon
   le relief (coureur toujours visible, sans à-coups dans les lacets), tuiles préchargées,
   profil cliquable, plein écran ; court arrêt aux sommets et aux cols avec leur nom et leur altitude, versant vu de face,
   couleur par défaut selon la pente en trail et l'allure sur route, vue du parcours entier à la fin (v1.11).

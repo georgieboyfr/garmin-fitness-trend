@@ -170,7 +170,8 @@
           <div><dt>Temps</dt><dd data-k="time">0:00</dd></div>
           <div><dt>Allure</dt><dd data-k="pace">—</dd></div>
           ${hasHr ? '<div><dt>FC</dt><dd data-k="hr">—</dd></div>' : ""}
-          ${hasAlt ? '<div><dt>Altitude</dt><dd data-k="alt">—</dd></div><div><dt>Pente</dt><dd data-k="grade">—</dd></div>' : ""}
+          ${hasAlt ? '<div><dt>Alt<span class="fly-wide">itude</span></dt><dd data-k="alt">—</dd></div><div><dt>Pente</dt><dd data-k="grade">—</dd></div>' : ""}
+          ${T.gain ? '<div title="Dénivelé positif cumulé"><dt>D+</dt><dd data-k="gain">0</dd></div>' : ""}
         </dl>
       </div>
       <div class="fly-hud fly-summit" aria-live="polite"><small data-k="s-kind"></small><b data-k="s-name"></b><span data-k="s-alt"></span><small data-k="s-more"></small></div>
@@ -548,16 +549,18 @@
       lastHud = now;
       updateLabels();
       field("km").textContent = fr(at(km, f), 2);
-      field("time").textContent = chrono(at(T.time_s, f));
+      const secs = at(T.time_s, f), clock = chrono(secs);
+      field("time").textContent = narrow.matches && secs >= 36000 ? clock.slice(0, -3).replace(":", "h") : clock;      // place comptée
       const pc = at(T.pace, f);
       field("pace").textContent = pc ? `${paceLabel(pc)}${narrow.matches ? "" : " /km"}` : "—";
       if (hasHr) { const h = at(T.hr, f); field("hr").textContent = h ? `${Math.round(h)}${narrow.matches ? "" : " bpm"}` : "—"; }
       if (hasAlt) {
         const a = at(T.alt, f), g = at(T.grade, f);
-        field("alt").textContent = a != null ? `${fr(a)} m` : "—";
+        field("alt").textContent = a != null ? `${fr(a)}${narrow.matches ? "" : " m"}` : "—";
         field("grade").textContent = g != null ? `${g > 0.5 ? "+" : ""}${fr(g, 0)} %` : "—";
         field("grade").dataset.sign = g > 3 ? "up" : g < -3 ? "down" : "";
       }
+      if (T.gain) field("gain").textContent = `${fr(at(T.gain, f))}${narrow.matches ? "" : " m"}`;
       drawProfile();
     }
 

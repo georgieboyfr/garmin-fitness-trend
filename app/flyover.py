@@ -12,6 +12,8 @@ Fonctions pures, testées ; rien n'est enregistré en base.
 """
 import numpy as np
 
+from .bests import turning_points
+
 EARTH_RADIUS_M = 6_371_000.0
 MAX_POINTS = 4000           # points envoyés au navigateur
 MIN_STEP_M = 8.0            # pas minimal du rééchantillonnage
@@ -21,6 +23,7 @@ HEADING_SIGMA_M = 160.0     # lissage du cap de la caméra
 ALT_SIGMA_M = 25.0          # lissage de l'altitude avant la pente
 PACE_WINDOW_M = 200.0       # allure lissée sur 200 m, comme sur le profil
 MAX_GRADE_PCT = 45.0
+CLIMB_MIN_M = 3.0           # montée comptée dans le D+ cumulé, au-dessus du bruit de l'altitude
 
 
 def gaussian_smooth(values, sigma_samples: float) -> np.ndarray:
@@ -44,6 +47,26 @@ def local_xy(lat, lon) -> tuple[np.ndarray, np.ndarray]:
     x = np.radians(lon - lon[0]) * EARTH_RADIUS_M * np.cos(lat0)
     y = np.radians(lat - lat[0]) * EARTH_RADIUS_M
     return x, y
+
+
+def running_gain(alt, total: float) -> np.ndarray | None:
+    """D+ cumulé à chaque point de la trace, jamais en baisse. Les montées donnent le rythme ; le
+    dernier point vaut `total`, le D+ retenu pour la sortie (calculé sur une altitude plus fine).
+    None sans altitude."""
+    v = np.asarray(alt, dtype=float)
+    ok = np.isfinite(v)
+    if ok.sum() < 2:
+        return None
+    v = np.interp(np.arange(v.size), np.flatnonzero(ok), v[ok])
+    out = np.zeros(v.size)
+    points = turning_points(v, CLIMB_MIN_M)
+    for a, b in zip(points, points[1:], strict=False):
+        if v[b] > v[a]:
+            out[a:b + 1] += np.maximum.accumulate(v[a:b + 1]) - v[a]
+            out[b + 1:] += v[b] - v[a]
+    if out[-1] <= 0:                              # sortie plate : toutes les petites hausses
+        out = np.concatenate([[0.0], np.cumsum(np.maximum(0.0, np.diff(v)))])
+    return out * (total / out[-1]) if out[-1] > 0 else out
 
 
 def headings_deg(x, y, span: int) -> np.ndarray:

@@ -294,7 +294,8 @@ def flyover_data(config, conn, activity_id: int) -> dict | None:
     s = conn.execute("SELECT status FROM activity_series WHERE activity_id=?", (activity_id,)).fetchone()
     if not s or s["status"] != "ok":
         return None
-    e = conn.execute("SELECT source FROM activity_elevation WHERE activity_id=?", (activity_id,)).fetchone()
+    e = conn.execute("SELECT source, gain_m FROM activity_elevation WHERE activity_id=?",
+                     (activity_id,)).fetchone()
     table = read_series(config.series_dir, activity_id,
                         ["timestamp", "distance_m", "lat", "lon", "altitude_m", "heart_rate"])
     alt_d, alt = retained_altitude(config, activity_id, table, e["source"] if e else None)
@@ -305,6 +306,9 @@ def flyover_data(config, conn, activity_id: int) -> dict | None:
         data["summits"] = summits.of_track(data["lat"], data["lon"], data["alt"], data["step_m"],
                                            summits.places_for(conn, data["lat"], data["lon"]),
                                            summits.climb_tops(conn))
+        alt = [np.nan if v is None else v for v in data["alt"]]
+        gain = flyover.running_gain(alt, round((e and e["gain_m"]) or 0))       # même arrondi que la fiche
+        data["gain"] = None if gain is None else np.round(gain, 1).tolist()
         # trail ou randonnée : couleur selon la pente ; route : selon l'allure
         a = conn.execute("SELECT a.activity_type, m.terrain FROM activities a LEFT JOIN activity_metrics m"
                          " ON m.activity_id = a.id WHERE a.id=?", (activity_id,)).fetchone()
