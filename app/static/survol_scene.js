@@ -381,12 +381,27 @@ export async function blankTile(data) {
   return g.getImageData(0, 0, 8, 8).data.every((v) => v >= 252);
 }
 
+/** Télécharge une tuile ; nouvel essai si le serveur est surchargé ou ne répond pas. */
+export async function fetchTile(url, { tries = 3, timeout = 0 } = {}) {
+  let r = null;
+  for (let k = 0; k < tries; k++) {
+    if (k) await new Promise((ok) => setTimeout(ok, 400 * 2 ** (k - 1)));
+    try {
+      r = await fetch(url, timeout ? { signal: AbortSignal.timeout(timeout) } : undefined);
+      if (r.ok) return await r.arrayBuffer();
+      if (r.status !== 429 && r.status < 500) break;
+    } catch (e) { r = null; }
+  }
+  throw new Error(`tuile ${r ? r.status : "injoignable"}`);
+}
+
 /** Téléchargements partagés entre le préchargement et MapLibre : les demandes de la carte passent
     devant, une tuile n'est jamais demandée deux fois. */
 export class TileCache {
-  /** fallback : { fond: remplaçant } quand une tuile est vide ; blank(data) dit si elle l'est. */
-  constructor(urls, { parallel = 24, max = 1500, fallback = {}, blank = blankTile } = {}) {
-    Object.assign(this, { urls, parallel, max, fallback, blank });
+  /** fallback : { fond: remplaçant } quand une tuile est vide ; blank(data) dit si elle l'est ;
+      makers : { fond: (z, x, y) => données } pour les tuiles calculées ici (relief). */
+  constructor(urls, { parallel = 24, max = 1500, fallback = {}, blank = blankTile, makers = {} } = {}) {
+    Object.assign(this, { urls, parallel, max, fallback, blank, makers });
     this.items = new Map(); this.queue = []; this.active = 0;
     this.stats = { hits: 0, misses: 0 }; this.missed = [];
   }
@@ -429,15 +444,8 @@ export class TileCache {
     } catch (e) { it.done = true; it.ko(e); }
   }
   async download(kind, z, x, y) {
-    const url = this.urls[kind].replace("{z}", z).replace("{x}", x).replace("{y}", y);
-    let r = null;
-    for (let k = 0; k < 3; k++) {
-      r = await fetch(url).catch(() => null);
-      if (r?.ok || (r && r.status !== 429 && r.status < 500)) break;
-      await new Promise((ok) => setTimeout(ok, 400 * 2 ** k));
-    }
-    if (!r?.ok) throw new Error(`tuile ${r ? r.status : "injoignable"}`);
-    return r.arrayBuffer();
+    if (this.makers[kind]) return this.makers[kind](+z, +x, +y);
+    return fetchTile(this.urls[kind].replace("{z}", z).replace("{x}", x).replace("{y}", y));
   }
   /** Protocole « fly:// » de MapLibre. */
   protocol = async ({ url }) => {
@@ -448,53 +456,155 @@ export class TileCache {
 }
 
 // ---------- relief ----------
-/** Altitudes (tuiles Terrarium) le long du parcours et autour : les mêmes que celles affichées. */
-export async function loadRelief({ cache, frame, x, y, margin, exaggeration, onProgress }) {
-  const cover = (z) => {
+const FINE_FROM = 12;                        // en dessous, le lointain : tuiles Terrarium, bien plus légères
+const DEM_PX = 256;
+
+/** Carré [ouest, sud, est, nord] d'une tuile, en mètres EPSG:3857. */
+export function tileBox(z, x, y) {
+  const half = CIRC / 2, size = CIRC / 2 ** z;
+  return [x * size - half, half - (y + 1) * size, (x + 1) * size - half, half - y * size];
+}
+
+/** Altitudes brutes de l'IGN (image/x-bil, flottants 32 bits petit-boutistes, première ligne au nord). */
+export function readBil(buffer) {
+  if (buffer.byteLength !== DEM_PX * DEM_PX * 4) throw new Error("relief : format inattendu");
+  const view = new DataView(buffer), h = new Float32Array(DEM_PX * DEM_PX);
+  for (let i = 0; i < h.length; i++) h[i] = view.getFloat32(i * 4, true);
+  return h;
+}
+// hors couverture : -9999 ou -99999 selon la couche, parfois 0
+const known = (v) => v > -500 && v < 9000 && v !== 0;
+
+/** Complète les trous de h avec other ; true s'il n'en reste plus. */
+export function fillHoles(h, other = null) {
+  let full = true;
+  for (let i = 0; i < h.length; i++) if (!known(h[i])) { if (other && known(other[i])) h[i] = other[i]; else full = false; }
+  return full;
+}
+
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+/** Altitudes en PNG Terrarium, au huitième de mètre : trois fois plus léger que les flottants. Écrit à la
+    main : certains navigateurs brouillent les pixels relus d'un canvas, ce qui fausserait le relief. */
+export async function demPng(h) {
+  const line = DEM_PX * 3 + 1, raw = new Uint8Array(line * DEM_PX);
+  const px = (i, c) => { const v = Math.round((h[i] + 32768) * 8); return c === 0 ? v >> 11 : c === 1 ? (v >> 3) & 255 : (v & 7) << 5; };
+  for (let y = 0; y < DEM_PX; y++) {
+    raw[y * line] = 1;                       // filtre « Sub » : écart avec le pixel de gauche
+    for (let x = 0; x < DEM_PX; x++) for (let c = 0; c < 3; c++) {
+      raw[y * line + 1 + x * 3 + c] = px(y * DEM_PX + x, c) - (x ? px(y * DEM_PX + x - 1, c) : 0);
+    }
+  }
+  const body = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const head = new Uint8Array(13), hv = new DataView(head.buffer);
+  hv.setUint32(0, DEM_PX); hv.setUint32(4, DEM_PX); head[8] = 8; head[9] = 2;
+  const parts = [["IHDR", head], ["IDAT", body], ["IEND", new Uint8Array(0)]];
+  const out = new Uint8Array(8 + parts.reduce((s, [, d]) => s + d.length + 12, 0)), view = new DataView(out.buffer);
+  out.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  let o = 8;
+  for (const [name, data] of parts) {
+    view.setUint32(o, data.length);
+    for (let k = 0; k < 4; k++) out[o + 4 + k] = name.charCodeAt(k);
+    out.set(data, o + 8);
+    let crc = 0xffffffff;
+    for (let k = o + 4; k < o + 8 + data.length; k++) crc = CRC[(crc ^ out[k]) & 255] ^ (crc >>> 8);
+    view.setUint32(o + 8 + data.length, (crc ^ 0xffffffff) >>> 0);
+    o += data.length + 12;
+  }
+  return out.buffer;
+}
+
+/** Altitudes d'une image Terrarium. */
+export async function readTerrarium(data) {
+  const bmp = await createImageBitmap(new Blob([data]), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const c = Object.assign(document.createElement("canvas"), { width: DEM_PX, height: DEM_PX });
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0);
+  const px = g.getImageData(0, 0, DEM_PX, DEM_PX).data, h = new Float32Array(DEM_PX * DEM_PX);
+  for (let i = 0; i < h.length; i++) h[i] = px[4 * i] * 256 + px[4 * i + 1] + px[4 * i + 2] / 256 - 32768;
+  return h;
+}
+
+/**
+ * Fabrique des tuiles de relief fin pour TileCache : chaque source de `fine` ({bbox} dans l'adresse) bouche
+ * les trous de la précédente, puis les tuiles Terrarium `coarse` ({z}/{x}/{y}), seules au loin.
+ * Service fin en panne : abandonné après trois échecs de suite, le survol continue avec Terrarium.
+ */
+export function reliefMaker({ fine, coarse, get = fetchTile, decode = readTerrarium }) {
+  let failures = 0;
+  const far = (z, x, y) => get(coarse.replace("{z}", z).replace("{x}", x).replace("{y}", y));
+  return async (z, x, y) => {
+    if (z < FINE_FROM || failures >= 3) return far(z, x, y);
+    const box = tileBox(z, x, y).join(",");
+    let h = null, full = false;
+    for (const url of fine) {
+      if (failures >= 3) break;
+      try {
+        const got = readBil(await get(url.replace("{bbox}", box), { tries: 2, timeout: 8000 }));
+        failures = 0;
+        if (h) full = fillHoles(h, got); else { h = got; full = fillHoles(h); }
+        if (full) break;
+      } catch (e) { failures++; }
+    }
+    if (full) return demPng(h);
+    const base = await far(z, x, y);
+    if (!h || !h.some(known)) return base;
+    fillHoles(h, await decode(base));
+    for (let i = 0; i < h.length; i++) if (!known(h[i])) h[i] = 0;      // mer
+    return demPng(h);
+  };
+}
+
+/** Altitudes le long du parcours, les mêmes que celles affichées : fines à moins de `near` mètres de la
+    trace, quatre fois moins ailleurs, jusqu'à `margin`. z : zoom le plus fin, moins sur un long parcours. */
+export async function loadRelief({ cache, frame, x, y, margin, near = 700, maxzoom = 13, exaggeration, onProgress }) {
+  const cover = (z, m) => {
     const set = new Set(), size = 1 / 2 ** z;
-    for (let i = 0; i < x.length; i += 4) for (const dx of [-margin, 0, margin]) for (const dy of [-margin, 0, margin]) {
+    for (let i = 0; i < x.length; i += 4) for (const dx of [-m, 0, m]) for (const dy of [-m, 0, m]) {
       const [mx, my] = frame.toMerc(x[i] + dx, y[i] + dy);
       set.add(`${Math.floor(mx / size)}/${Math.floor(my / size)}`);
     }
-    return set;
+    return [...set];
   };
-  let z = 13, tiles = cover(z);
-  while (z > 10 && tiles.size > 45) tiles = cover(--z);
-  const grids = new Map();
+  let z = maxzoom, close = cover(z, near);
+  while (z > 10 && close.length > 45) close = cover(--z, near);
+  const low = z - 2, wide = cover(low, margin);
   let done = 0;
-  await Promise.all([...tiles].map(async (t) => {
-    try {
-      const bmp = await createImageBitmap(new Blob([await cache.load(`dem/${z}/${t}`)]),
-        { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-      const c = Object.assign(document.createElement("canvas"), { width: 256, height: 256 });
-      const g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(bmp, 0, 0);
-      const px = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536);
-      for (let i = 0; i < 65536; i++) h[i] = px[4 * i] * 256 + px[4 * i + 1] + px[4 * i + 2] / 256 - 32768;
-      grids.set(t, h);
-    } catch (e) { /* tuile absente : altitude du bord le plus proche */ }
-    onProgress?.(++done / tiles.size);
-  }));
-  if (!grids.size) throw new Error("relief injoignable");
-  return { z, ground: reliefSampler({ grids, z, frame, exaggeration }) };
+  const load = async (zoom, tiles) => {
+    const grids = new Map();
+    await Promise.all(tiles.map(async (t) => {
+      try { grids.set(t, await readTerrarium(await cache.load(`dem/${zoom}/${t}`))); } catch (e) { /* tuile absente */ }
+      onProgress?.(++done / (close.length + wide.length));
+    }));
+    return grids;
+  };
+  const [fine, coarse] = await Promise.all([load(z, close), load(low, wide)]);
+  if (!fine.size && !coarse.size) throw new Error("relief injoignable");
+  return { z, ground: reliefSampler({ levels: [{ z, grids: fine }, { z: low, grids: coarse }], frame, exaggeration }) };
 }
 
-/** ground(x, y) : altitude exagérée, interpolée ; hors des tuiles chargées, moyenne du relief. */
-export function reliefSampler({ grids, z, frame, exaggeration }) {
-  const scale = 2 ** z * 256;
+/** ground(x, y) : altitude exagérée, interpolée, au premier niveau qui connaît l'endroit ; hors des tuiles
+    chargées, moyenne du relief. */
+export function reliefSampler({ levels, frame, exaggeration }) {
   let mean = 0, cnt = 0;
-  for (const h of grids.values()) for (let i = 0; i < h.length; i += 997) { mean += h[i]; cnt++; }
-  mean /= cnt;
-  let lastKey = null, lastGrid = null;
-  const px = (i, j) => {
-    const key = `${i >> 8}/${j >> 8}`;
-    if (key !== lastKey) { lastKey = key; lastGrid = grids.get(key); }
-    return lastGrid ? lastGrid[(j & 255) * 256 + (i & 255)] : mean;
-  };
+  for (const { grids } of levels) for (const h of grids.values()) for (let i = 0; i < h.length; i += 997) { mean += h[i]; cnt++; }
+  mean /= Math.max(1, cnt);
+  const at = levels.map(({ z, grids }) => {
+    const scale = 2 ** z * DEM_PX;
+    let lastKey = null, lastGrid = null;
+    const px = (i, j) => {
+      const key = `${i >> 8}/${j >> 8}`;
+      if (key !== lastKey) { lastKey = key; lastGrid = grids.get(key); }
+      return lastGrid ? lastGrid[(j & 255) * DEM_PX + (i & 255)] : NaN;
+    };
+    return (x, y) => {
+      const u = (frame.mx0 + x / frame.scale) * scale - 0.5, v = (frame.my0 - y / frame.scale) * scale - 0.5;
+      const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+      return lerp(lerp(px(i, j), px(i + 1, j), a), lerp(px(i, j + 1), px(i + 1, j + 1), a), b);
+    };
+  });
   return (x, y) => {
-    const u = (frame.mx0 + x / frame.scale) * scale - 0.5, v = (frame.my0 - y / frame.scale) * scale - 0.5;
-    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
-    return exaggeration * lerp(lerp(px(i, j), px(i + 1, j), a), lerp(px(i, j + 1), px(i + 1, j + 1), a), b);
+    for (const f of at) { const h = f(x, y); if (h === h) return exaggeration * h; }
+    return exaggeration * mean;
   };
 }
 

@@ -16,6 +16,11 @@
   const TERRAIN = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png";
   const ign = (layer, format, style = "normal", grid = "PM") => "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER="
     + layer + "&STYLE=" + style + "&TILEMATRIXSET=" + grid + "&FORMAT=" + format + "&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
+  // relief fin de l'IGN, altitudes brutes : LiDAR HD, puis RGE ALTI là où il n'est pas encore publié
+  const FINE_RELIEF = ["IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93", "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"]
+    .map((layer) => "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=" + layer
+      + "&STYLES=&FORMAT=" + encodeURIComponent("image/x-bil;bits=32") + "&CRS=EPSG:3857&BBOX={bbox}&WIDTH=256&HEIGHT=256");
+  const FINE_MESH = 192;                // mailles par tuile de relief (128 dans MapLibre)
   const EXAGGERATION = 1.3;
   // fonds préchargés le long du vol ; les serveurs bénévoles (topo, osm) ne le permettent pas
   const PRELOADED = ["photo", "hd", "plan"];
@@ -135,20 +140,22 @@
     const summits = T.summits || [];
 
     // ---------- scène : repère local, relief, trace posée sur le relief ----------
+    // relief fin : en France, sauf économiseur de données ou rendu sans carte graphique
+    const fine = inFrance && !lite && !navigator.connection?.saveData && typeof CompressionStream === "function";
     const cache = new scene.TileCache({
       photo: ign("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg"),
       plan: ign("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png"),
       // Plan IGN HD : arbres, bâtiments et ombres tirés du LiDAR, blanc là où il n'est pas encore publié
       hd: ign("IGNF_PLAN-IGN-HD", "image/jpeg", "PLAN-IGN-HD", "PM_6_18"),
       dem: TERRAIN,
-    }, { fallback: { hd: "plan" } });
+    }, { fallback: { hd: "plan" }, makers: fine ? { dem: scene.reliefMaker({ fine: FINE_RELIEF, coarse: TERRAIN }) } : {} });
     maplibregl.addProtocol("fly", cache.protocol);
     const frame = scene.localFrame(T.lon[n >> 1], T.lat[n >> 1]);
     const track = { x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) };
     for (let i = 0; i < n; i++) [track.x[i], track.y[i]] = frame.fromLngLat(T.lon[i], T.lat[i]);
     // relief connu jusque sous la caméra de suivi
     const followMargin = Math.min(3500, scene.followDistance({ metres: (n - 1) * T.step_m, seconds: baseDuration }));
-    const relief = await scene.loadRelief({ cache, frame, x: track.x, y: track.y, margin: Math.max(1500, followMargin),
+    const relief = await scene.loadRelief({ cache, frame, x: track.x, y: track.y, margin: Math.max(1500, followMargin), maxzoom: fine ? 14 : 13,
                                             exaggeration: EXAGGERATION, onProgress: (p) => progress(p * 0.4) });
     const ground = relief.ground;
     for (let i = 0; i < n; i++) track.z[i] = ground(track.x[i], track.y[i]);
@@ -380,7 +387,7 @@
           // OSM interdit le préchargement en masse : tuiles demandées par la carte seulement
           osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
                  maxzoom: 19, attribution: "© contributeurs OpenStreetMap" },
-          dem: { ...dem, attribution: "Relief : Mapzen, AWS Terrain Tiles" }, shade: dem,
+          dem: { ...dem, attribution: fine ? "Relief : IGN LiDAR HD, RGE ALTI, AWS Terrain Tiles" : "Relief : Mapzen, AWS Terrain Tiles" }, shade: dem,
         },
         layers: [
           { id: "bg", type: "background", paint: { "background-color": "#39423a" } },
@@ -555,12 +562,23 @@
     }
 
     // appareil trop lent : la résolution baisse par paliers, la fluidité d'abord
-    let pixelRatio = ratio, slow = 0, seen = 0;
+    let pixelRatio = ratio, slow = 0, seen = 0, mesh = 128;
+    // maillage du relief fin ; deltaZoom 0 : altitudes de la tuile affichée, pas de celle deux fois plus grossière
+    function setMesh(size) {
+      if (!map.terrain) return;
+      mesh = size;
+      map.terrain.meshSize = size;
+      map.terrain.tileManager.deltaZoom = 0;
+      for (const m of Object.values(map.terrain._meshCache)) m.destroy?.();
+      map.terrain._meshCache = {};
+      map.triggerRepaint();
+    }
     function watchFps(dt) {
       seen++;
       if (dt > 0.03) slow++;
       if (seen < 60) return;
-      if (slow > 30 && pixelRatio > 0.8) { pixelRatio = Math.max(0.75, pixelRatio * 0.75); map.setPixelRatio(pixelRatio); }
+      if (slow > 30 && mesh > 128) setMesh(128);
+      else if (slow > 30 && pixelRatio > 0.8) { pixelRatio = Math.max(0.75, pixelRatio * 0.75); map.setPixelRatio(pixelRatio); }
       seen = slow = 0;
     }
 
@@ -874,6 +892,7 @@
     for (const id of ["photo", "photo-low", "plan", "plan-low", "hd", "hd-low", "dem", "shade"]) map.getSource(id).calculateTileZoom = scene.tileZoom;
     map.addLayer(layer);
     if (lite && map.terrain) map.terrain.qualityFactor = 1;       // textures du relief moins fines
+    if (fine) setMesh(FINE_MESH);
     setMetric(metric);
     setBase(base);
     if (!map.loaded()) await Promise.race([new Promise((ok) => map.once("idle", ok)), new Promise((ok) => setTimeout(ok, 2500))]);

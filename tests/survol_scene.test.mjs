@@ -1,6 +1,7 @@
 // Tests de la mise en scène du survol 3D (app/static/survol_scene.js), lancés par test_survol_js.py.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { crc32, inflateSync } from "node:zlib";
 import test from "node:test";
 
 const source = readFileSync(new URL("../app/static/survol_scene.js", import.meta.url), "utf8");
@@ -285,4 +286,87 @@ test("Plan HD : tuile blanche ou absente remplacée par l'autre fond, une seule 
   await c.load("hd/1/2/3");
   assert.equal(asked.length, 5);
   assert.equal(await s.blankTile(new ArrayBuffer(9000)), false);     // image chargée en détails : pas décodée
+});
+
+// ---------- relief fin de l'IGN ----------
+const grid = (f) => Float32Array.from({ length: 65536 }, (_, k) => f(k % 256, k >> 8));
+const bil = (h) => { const v = new DataView(new ArrayBuffer(h.length * 4)); h.forEach((x, i) => v.setFloat32(i * 4, x, true)); return v.buffer; };
+// lecture indépendante d'un PNG RVB sans entrelacement, filtre « Sub », sommes de contrôle comprises
+function pngHeights(data) {
+  const b = Buffer.from(data), chunks = {};
+  for (let o = 8; o < b.length;) {
+    const n = b.readUInt32BE(o), name = b.toString("latin1", o + 4, o + 8), body = b.subarray(o + 8, o + 8 + n);
+    assert.equal(b.readUInt32BE(o + 8 + n), crc32(b.subarray(o + 4, o + 8 + n)), `CRC ${name}`);
+    chunks[name] = body; o += n + 12;
+  }
+  const raw = inflateSync(chunks.IDAT), line = 769, h = new Float32Array(65536);
+  for (let y = 0; y < 256; y++) for (let x = 0, p = [0, 0, 0]; x < 256; x++) {
+    p = p.map((v, c) => (v + raw[y * line + 1 + x * 3 + c]) & 255);
+    h[y * 256 + x] = p[0] * 256 + p[1] + p[2] / 256 - 32768;
+  }
+  return h;
+}
+
+test("relief : altitudes de l'IGN relues, puis recodées en image au huitième de mètre", async () => {
+  const src = grid((x, y) => 200 + x * 3.37 - y * 0.91 + (x === 100 ? 40 : 0));
+  const h = s.readBil(bil(src));
+  assert.deepEqual([h[0], h[255], h[65280]], [src[0], src[255], src[65280]]);
+  const png = await s.demPng(h), back = pngHeights(png);
+  assert.ok(back.every((v, i) => Math.abs(v - src[i]) <= 0.0626));
+  assert.ok(png.byteLength < 130000, `${png.byteLength} octets`);
+  assert.throws(() => s.readBil(new ArrayBuffer(300)));                          // message d'erreur du service
+});
+
+test("relief : carré d'une tuile, nord en haut", () => {
+  const [w, so, e, no] = s.tileBox(1, 0, 0), half = 20037508.342789244;
+  assert.ok(Math.abs(w + half) < 1 && Math.abs(no - half) < 1 && Math.abs(e) < 1 && Math.abs(so) < 1);
+  const [, a, , b] = s.tileBox(14, 8452, 5880), [, c] = s.tileBox(14, 8452, 5879);
+  assert.ok(b > a && Math.abs(c - b) < 1e-6);
+});
+
+test("relief : LiDAR, trous bouchés par le RGE ALTI puis Terrarium, lointain en Terrarium seul", async () => {
+  const asked = [];
+  const layers = { lidar: grid((x) => x < 100 ? 500 : -9999), alti: grid((x) => x < 200 ? 510 : -99999), far: grid(() => 520) };
+  const maker = (over = {}) => s.reliefMaker({ fine: ["lidar?{bbox}", "alti?{bbox}"], coarse: "far/{z}/{x}/{y}",
+    get: async (url) => { const k = url.match(/^\w+/)[0]; asked.push(k); const v = { ...layers, ...over }[k]; if (!v) throw new Error("panne"); return bil(v); },
+    decode: async (d) => s.readBil(d) });
+  const h = pngHeights(await maker()(14, 8452, 5880));
+  assert.deepEqual([h[50], h[150], h[250]], [500, 510, 520]);
+  assert.deepEqual(asked.splice(0), ["lidar", "alti", "far"]);
+  await maker({ lidar: grid(() => 700) })(14, 1, 1);
+  assert.deepEqual(asked.splice(0), ["lidar"]);                                 // complet : une seule demande
+  assert.equal((await maker()(11, 1, 1)).byteLength, 262144);
+  assert.deepEqual(asked.splice(0), ["far"]);
+  // hors de France : rien de connu, tuile Terrarium telle quelle
+  const abroad = maker({ lidar: grid(() => -9999), alti: grid(() => 0) });
+  assert.equal((await abroad(14, 1, 1)).byteLength, 262144);
+  // LiDAR en panne : RGE ALTI seul
+  assert.equal(pngHeights(await maker({ lidar: null, alti: grid(() => 610) })(14, 1, 1))[0], 610);
+  // tout l'IGN en panne : abandonné après trois échecs
+  asked.length = 0;
+  const down = maker({ lidar: null, alti: null });
+  for (let k = 0; k < 4; k++) await down(14, k, 1);
+  assert.deepEqual(asked, ["lidar", "alti", "far", "lidar", "far", "far", "far"]);
+});
+
+test("relief : niveau fin près de la trace, grossier ailleurs", () => {
+  const frame = s.localFrame(5.72, 45.2), key = (z, x, y) => { const [mx, my] = frame.toMerc(x, y); return `${Math.floor(mx * 2 ** z)}/${Math.floor(my * 2 ** z)}`; };
+  const levels = [{ z: 14, grids: new Map([[key(14, 0, 0), grid(() => 300)]]) }, { z: 12, grids: new Map([[key(12, 0, 0), grid(() => 200)]]) }];
+  const ground = s.reliefSampler({ levels, frame, exaggeration: 1 });
+  const seen = new Set();
+  for (let x = -6000; x <= 6000; x += 50) { const v = ground(x, 0); assert.ok(Number.isFinite(v)); seen.add(v); }
+  assert.ok(seen.has(300) && seen.has(200) && ground(0, 0) === 300);
+  assert.ok(ground(1e5, 1e5) >= 200 && ground(1e5, 1e5) <= 300);                // hors des tuiles : moyenne
+});
+
+test("tuile : nouvel essai si le serveur est surchargé, pas si elle n'existe pas", async () => {
+  const real = globalThis.fetch;
+  let codes = [503, 200], n = 0;
+  globalThis.fetch = async () => { n++; const c = codes.shift(); return { ok: c === 200, status: c, arrayBuffer: async () => new ArrayBuffer(2) }; };
+  try {
+    assert.equal((await s.fetchTile("x")).byteLength, 2);
+    codes = [404, 200]; n = 0;
+    await assert.rejects(s.fetchTile("x"), /404/);
+    assert.equal(n, 1);
+  } finally { globalThis.fetch = real; }
 });
