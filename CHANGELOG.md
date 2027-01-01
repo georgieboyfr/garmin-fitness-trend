@@ -4,6 +4,17 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.10.0] - 2027-01-01
+
+Migration de base : version 25 (une version plus ancienne ne peut plus lire la base, sauf à restaurer une sauvegarde).
+
+### Ajouté
+- Survol 3D : arrêt de quelques secondes à chaque sommet ou col, la caméra tourne un peu autour, avec le nom, l'altitude, le km, le temps et le D+ depuis le bas. Étiquettes posées sur le relief et repères sur le profil. Bouton « Sommets » pour s'en passer. Huit arrêts au plus, un seul par lieu.
+- Noms des sommets : d'abord celui que tu as donné à la montée (page Performance), sinon OpenStreetMap, demandé une fois par an et par carré d'environ 10 km, jamais avec la trace ni la date. `SUMMITS=0` dans le `.env` pour ne rien envoyer : les altitudes restent.
+
+### Corrigé
+- Survol 3D : en basculant sur l'autre versant, le coureur pouvait rester caché derrière le relief le temps que la caméra pivote. Le plan de vol ne tolère plus que le relief passe devant lui : la caméra se place ou se redresse à l'avance. Sur téléphone, les chiffres tiennent dans un bandeau en haut de l'image, au lieu d'un panneau sous lequel il passait.
+
 ## [1.9.0] - 2026-12-27
 
 Des données plus sûres, tes montées suivies dans le temps, et ce que la charge ne voyait pas. Migration de base : version 24 (une version plus ancienne ne peut plus lire la base, sauf à restaurer une sauvegarde). Toutes les sorties sont recalculées à la première synchro, sans rien redemander à Garmin ; la fitness peut bouger un peu là où une FC fausse est écartée.

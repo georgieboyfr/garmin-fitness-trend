@@ -96,3 +96,58 @@ test("caméra invalide : aucune tuile, sans boucle sans fin", () => {
   assert.ok(s.tilesFor(cam, opts).length > 0);
   for (const k of ["x", "y", "z", "d", "b", "p"]) assert.deepEqual(s.tilesFor({ ...cam, [k]: NaN }, opts), []);
 });
+
+test("arrêts : prochain sommet, pas deux fois le même, reprise après un saut", () => {
+  assert.equal(s.nextStop([100, 300], 0, null), 100);
+  assert.equal(s.nextStop([100, 300], 100, 100), 300);
+  assert.equal(s.nextStop([100, 300], 301, 300), null);
+  assert.equal(s.nextStop([100, 300], 50, null), 100);          // retour en arrière sur le profil
+  assert.equal(s.nextStop([], 0, null), null);
+  assert.ok(s.brake(5) === 1 && s.brake(0.7) < 1 && s.brake(0) > 0 && s.brake(Infinity) === 1);
+  assert.ok(s.holdFor(1) > s.holdFor(4) && s.holdFor(8) >= 1.6);
+});
+
+test("arrêt : la caméra part du plan de vol et y revient, sans à-coup", () => {
+  const cam = { x: 1, y: 2, z: 3, b: 350, p: 60, d: 800, s: 0.1 };
+  for (const u of [0, 1]) {
+    const c = s.holdPose(cam, u, 1, [50, 60, 70]);
+    assert.ok(Math.abs(c.x - cam.x) < 1e-9 && Math.abs(c.b - cam.b) < 1e-9 && Math.abs(c.d - cam.d) < 1e-9);
+  }
+  const mid = s.holdPose(cam, 0.5, -1, [50, 60, 70]);
+  assert.deepEqual([mid.x, mid.y, mid.z], [50, 60, 70]);
+  assert.ok(mid.b < cam.b - 20 && mid.d > cam.d && mid.p === cam.p);
+  let worst = 0;
+  for (let u = 0; u < 1; u += 0.01) worst = Math.max(worst, Math.abs(s.holdPose(cam, u + 0.01, 1, [0, 0, 0]).b - s.holdPose(cam, u, 1, [0, 0, 0]).b));
+  assert.ok(worst < 1);
+});
+
+test("changement de versant : coureur jamais caché, rotation douce, arrêts compris", () => {
+  const tops = [[0, 1500, 520, 500], [1900, 2600, 640, 550], [3300, 900, 380, 450]];
+  const ground = (x, y) => 1.3 * tops.reduce((h, [a, b, up, r]) => h + up * Math.exp(-((x - a) ** 2 + (y - b) ** 2) / (2 * r * r)), 0);
+  const corners = [[-900, -900], [-300, 200], [0, 1500], [900, 2000], [1900, 2600], [2500, 1700], [3300, 900], [2500, -300], [900, -800]];
+  const pts = corners.slice(1).flatMap(([c, d], k) => {
+    const [a, b] = corners[k], m = Math.round(Math.hypot(c - a, d - b) / 10);
+    return Array.from({ length: m }, (_, i) => [s.lerp(a, c, i / m), s.lerp(b, d, i / m)]);
+  });
+  const track = trackOn(ground, pts), last = pts.length - 1;
+  // contrôle plus fin que celui du plan de vol : le relief ne dépasse jamais la ligne de vue
+  const visible = (me, eye) => Array.from({ length: 120 }, (_, k) => ((k + 1) / 120) ** 1.5)
+    .every((u) => ground(s.lerp(me[0], eye[0], u), s.lerp(me[1], eye[1], u)) <= s.lerp(me[2], eye[2], u));
+  for (const duration of [60, 15]) {
+    const plan = s.planFlight({ track, ground, duration, distance: duration === 60 ? 980 : 3900, pitch: 66 });
+    for (let t = 0; t < duration; t += 0.1) {
+      const f = t / duration * last, cam = s.planAt(plan, t);
+      const me = [s.sample(track.x, f), s.sample(track.y, f), s.sample(track.z, f) + 6];
+      assert.ok(visible(me, s.eyeOf(cam)), `caché à ${t.toFixed(1)} s sur ${duration}`);
+      assert.ok(Math.abs(s.planAt(plan, t + 0.1).b - cam.b) < 3);
+    }
+    for (const [a, b] of tops) {
+      const i = pts.reduce((m, p, k) => Math.hypot(p[0] - a, p[1] - b) < Math.hypot(pts[m][0] - a, pts[m][1] - b) ? k : m, 0);
+      const cam = s.planAt(plan, i / last * duration), top = [track.x[i], track.y[i], track.z[i]];
+      const side = s.holdSide({ cam, top, ground });
+      assert.ok(side === 1 || side === -1);
+      for (let u = 0; u <= 1; u += 0.05) assert.ok(visible([top[0], top[1], top[2] + 6], s.eyeOf(s.holdPose(cam, u, side, top))));
+    }
+  }
+  assert.equal(s.holdSide({ cam: { x: 0, y: 0, z: 0, b: 0, p: 60, d: 500 }, top: [0, 0, 0], ground: (x, y) => Math.hypot(x, y) * 3 }), null);
+});

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
-from . import flyover, grade, hr_speed, intervals, metrics_job
+from . import flyover, grade, hr_speed, intervals, metrics_job, summits
 from .bests import CLIMB_GAINS_M, DISTANCES_M, DURATIONS_S, clean_distance
 from .elevation import median_filter, resample, series_distance
 from .elevation_job import dem_profile_path
@@ -298,5 +298,10 @@ def flyover_data(config, conn, activity_id: int) -> dict | None:
                         ["timestamp", "distance_m", "lat", "lon", "altitude_m", "heart_rate"])
     alt_d, alt = retained_altitude(config, activity_id, table, e["source"] if e else None)
     col = lambda name: table.column(name).to_numpy(zero_copy_only=False).astype(float)  # noqa: E731
-    return flyover.flyover(_seconds(table.column("timestamp").to_numpy(zero_copy_only=False)),
+    data = flyover.flyover(_seconds(table.column("timestamp").to_numpy(zero_copy_only=False)),
                            col("lat"), col("lon"), series_distance(table), col("heart_rate"), alt_d, alt)
+    if data:
+        data["summits"] = summits.of_track(data["lat"], data["lon"], data["alt"], data["step_m"],
+                                           summits.places_for(conn, data["lat"], data["lon"]),
+                                           summits.climb_tops(conn))
+    return data

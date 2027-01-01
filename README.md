@@ -52,7 +52,9 @@ affichage essentiel ou détaillé)
   relief (photos aériennes IGN, Plan IGN ou OSM) : trace colorée selon l'allure, la FC, la
   pente ou l'altitude, dévoilée au fil du survol, caméra dont l'angle est choisi d'avance selon
   le relief (coureur toujours visible, sans à-coups dans les lacets), tuiles préchargées,
-  profil cliquable, plein écran.
+  profil cliquable, plein écran ; arrêt aux sommets et aux cols avec leur nom et leur altitude (v1.10).
+  Noms : ceux de tes montées, sinon © contributeurs OpenStreetMap (ODbL), demandés par carrés d'environ
+  10 km à l'API Overpass ; `SUMMITS=0` dans le `.env` pour s'en passer.
 - **Performance** : records route et trail sur 1 km à marathon (top 10, par année), courbe
   allure-durée, VAM, meilleures montées par palier de D+, et tes montées récurrentes, suivies
   même quand le reste de la boucle change (v1.9).
@@ -220,7 +222,7 @@ Seul l'export le plus récent compte ; un fichier déjà traité n'est pas relu.
 | 2. Statistiques | Pages Volume, Sorties, Performance, Forme, Courses ; fiche de sortie ; détection des courses | Terminée (v0.2) |
 | 3. Estimateur | Temps de course estimé depuis un GPX ou une distance et la forme actuelle (route : Riegel, références ajustées par la FC ; trail : modèle allure-pente personnel par tronçon, fatigue, arrêts), validé sur les courses passées, courses suivies semaine après semaine | Terminée (v0.3, compléments en v0.4 : confiance, limites à 95 %, repères de la page Forme) |
 | 4. Coach | Plan d'entraînement adaptatif autour des courses prévues (ou maintien de forme), séances détectées, bilan du dimanche, réajustement | Terminée (v1.0) |
-| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), plan de course sur la montre, créneaux météo, explication des sorties, endurance et foulée (v1.7), FC à la même vitesse et préparations comparées (v1.8), montées récurrentes, FC nettoyée, descentes et séances face à leurs cibles (v1.9), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
+| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1, arrêts aux sommets en v1.10), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), plan de course sur la montre, créneaux météo, explication des sorties, endurance et foulée (v1.7), FC à la même vitesse et préparations comparées (v1.8), montées récurrentes, FC nettoyée, descentes et séances face à leurs cibles (v1.9), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
 
 Le détail et les décisions prises sont dans le cahier des charges,
 [`Stats running — idées pertinentes.md`](Stats%20running%20—%20idées%20pertinentes.md) ;
@@ -287,6 +289,8 @@ construit l'image pour amd64 et arm64 et la publie sur
 - Séances sur la montre : l'envoi passe par l'API non officielle de Garmin Connect ; seules les séances
   de la semaine en cours s'envoient, une par une. Celles déjà faites restent dans ta bibliothèque
   Garmin tant que tu ne les y supprimes pas.
+- Sommets du survol : points hauts d'au moins 40 m de relief sur la sortie, sommets et cols nommés à moins
+  de 60 m. Les noms arrivent quelques minutes après la mise à jour, et manquent si OpenStreetMap n'en a pas.
 - Survol 3D : il faut une connexion Internet (tuiles IGN, OSM et relief AWS Terrarium, d'une
   résolution d'environ 30 m : crêtes fines adoucies) et une carte graphique pour qu'il soit
   fluide (WebGL 2 ; rendu allégé sinon).

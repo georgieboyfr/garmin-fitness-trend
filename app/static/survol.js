@@ -128,6 +128,7 @@
     const { ratio, lite } = renderRatio();
     // durée du survol à vitesse 1 : 60 s pour 10 km, entre 35 s et 2 min 30
     const baseDuration = clamp(20 + totalKm * 4, 35, 150);
+    const summits = T.summits || [];
 
     // ---------- scène : repère local, relief, trace posée sur le relief ----------
     const cache = new scene.TileCache({
@@ -157,6 +158,7 @@
           ${hasAlt ? '<div><dt>Altitude</dt><dd data-k="alt">—</dd></div><div><dt>Pente</dt><dd data-k="grade">—</dd></div>' : ""}
         </dl>
       </div>
+      <div class="fly-hud fly-summit" aria-live="polite"><small data-k="s-kind"></small><b data-k="s-name"></b><span data-k="s-alt"></span><small data-k="s-more"></small></div>
       <div class="fly-hud fly-legend"><span data-k="legend-label"></span><i></i><span class="fly-legend-ends"><span data-k="lo"></span><span data-k="hi"></span></span></div>
       <div class="fly-hud fly-bottom">
         <canvas class="fly-profile" aria-label="Profil de la sortie : cliquer pour se placer"></canvas>
@@ -172,6 +174,7 @@
           <div class="fly-group" data-group="metric">${Object.entries(RAMPS).filter(([k]) =>
             (k !== "hr" || hasHr) && ((k !== "grade" && k !== "alt") || hasAlt)).map(([k, x]) =>
             `<button type="button" class="fly-chip" data-metric="${k}">${x.label}</button>`).join("")}</div>
+          ${summits.length ? '<button type="button" class="fly-chip" data-act="summits" aria-pressed="true" title="Étiquettes et arrêts aux sommets">Sommets</button>' : ""}
           <span class="fly-sep"></span>
           <div class="fly-group" data-group="base">
             <button type="button" class="fly-chip" data-base="photo">Photo</button>
@@ -205,6 +208,10 @@
     let metric = "pace";
     let revealAll = true;        // toute la trace, ou seulement la partie parcourue
     let lastT = null, raf = null;
+    const stops = summits.filter((s) => s.stop).map((s) => s.i);
+    let showSummits = summits.length > 0;
+    let held = null;             // dernier sommet où le survol s'est arrêté
+    let hold = null;             // arrêt en cours : { left, total, side, top }
     const calm = lite || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const at = (arr, x) => {
@@ -244,7 +251,11 @@
     let orbit = 0, orbitLeft = 0;                  // rotation lente de la vue d'ensemble
     let cam = { ...overview };
     let shift = null;                              // écart à résorber : { from, start, duration }
-    const wanted = () => mode === "overview" ? { ...overview, b: overview.b + orbit } : scene.planAt(flight(), tau);
+    const wanted = () => {
+      if (mode === "overview") return { ...overview, b: overview.b + orbit };
+      const c = scene.planAt(flight(), tau);
+      return hold && hold.side != null ? scene.holdPose(c, 1 - hold.left / hold.total, hold.side, hold.top) : c;
+    };
     function glide(seconds) {
       shift = { from: { ...cam }, left: seconds, total: seconds };
       if (seconds < 1.5) return;
@@ -255,17 +266,21 @@
       s: lerp(a.s, to.s, e), b: a.b + scene.wrap180(to.b - a.b) * e, d: Math.exp(lerp(Math.log(a.d), Math.log(to.d), e)) });
     function stepCamera(dt) {
       const to = wanted();
-      if (!shift) { cam = to; return; }
+      if (!shift) { cam = hold ? above(to) : to; return; }
       shift.left -= dt;
       const u = clamp(1 - shift.left / shift.total, 0, 1), e = u * u * u * (u * (6 * u - 15) + 10);
       cam = between(shift.from, to, e);
       // pendant un vol d'approche, ne jamais passer sous le relief
-      for (let k = 0; k < 12; k++) {
-        const eye = scene.eyeOf(cam);
-        if (eye[2] > ground(eye[0], eye[1]) + 50 || cam.p <= 10) break;
-        cam.p -= 4;
-      }
+      above(cam);
       if (u >= 1) shift = null;
+    }
+    function above(c) {
+      for (let k = 0; k < 12; k++) {
+        const eye = scene.eyeOf(c);
+        if (eye[2] > ground(eye[0], eye[1]) + 50 || c.p <= 10) break;
+        c.p -= 4;
+      }
+      return c;
     }
     const cameraOptions = (c) => {
       const [lng, lat] = frame.toLngLat(c.x, c.y);
@@ -365,7 +380,8 @@
     map.setVerticalFieldOfView(scene.FOV);
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: false }), "top-right");
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
-    host.__fly = { map, cache, seek, n, get cam() { return cam; }, get plan() { return plan; } };     // diagnostic
+    host.__fly = { map, cache, seek, n, get cam() { return cam; }, get plan() { return plan; },
+                   get hold() { return hold ? 1 - hold.left / hold.total : 0; } };     // diagnostic
 
     // ---------- couleurs de la trace ----------
     const ramps = {};
@@ -398,6 +414,46 @@
     for (let k = 1, i = 0; k < totalKm - 0.1 && totalKm <= 80; k++) {
       while (i < n - 1 && km[i] < k) i++;
       dots.unshift({ i, color: [0.1, 0.12, 0.15], r: 7, core: 0.6 });
+    }
+    for (const s of summits) dots.push({ i: s.i, color: [0.98, 0.69, 0.02], r: 11, core: 0.62 });
+
+    // ---------- sommets : étiquettes sur le relief, fiche pendant l'arrêt ----------
+    const KINDS = { peak: "Sommet", pass: "Col", place: "Point haut", high: "Point haut" };
+    const labels = summits.map((s) => {
+      const el = document.createElement("div"), box = document.createElement("span");
+      el.className = "fly-peak";
+      box.textContent = s.name ? `${s.name} · ${fr(s.alt)} m` : `${fr(s.alt)} m`;
+      el.appendChild(box);
+      const [lng, lat] = frame.toLngLat(track.x[s.i], track.y[s.i]);
+      const marker = new maplibregl.Marker({ element: el, anchor: "bottom", opacityWhenCovered: "0.25" })
+        .setLngLat([lng, lat]).addTo(map);
+      return { s, el, marker };
+    });
+    function updateLabels() {
+      for (const { s, el } of labels) {
+        el.classList.toggle("is-on", showSummits && (revealAll || f >= s.i - 0.5));
+        el.classList.toggle("is-here", !!hold && held === s.i);
+      }
+    }
+    function startHold(i) {
+      const s = summits.find((x) => x.i === i), seconds = scene.holdFor(SPEEDS[speedIdx]);
+      held = i;
+      const top = [track.x[i], track.y[i], track.z[i]];
+      const side = scene.holdSide({ cam: scene.planAt(flight(), tau), top, ground, sides: calm ? [0] : [1, -1, 0] });
+      hold = { left: seconds, total: seconds, side, top };
+      field("s-kind").textContent = KINDS[s.kind];
+      field("s-name").textContent = s.name || "";
+      field("s-alt").textContent = `${fr(s.alt)} m`;
+      field("s-more").textContent = [`km ${fr(km[i], 1)}`, chrono(T.time_s[i]), s.gain_m >= 20 ? `+${fr(s.gain_m)} m depuis le bas` : ""]
+        .filter(Boolean).join(" · ");
+      host.classList.add("is-summit");
+      updateLabels();
+    }
+    function endHold() {
+      if (!hold) return;
+      hold = null;
+      host.classList.remove("is-summit");
+      updateLabels();
     }
     const layer = scene.trackLayer({ frame, track, dots, state: {
       get f() { return f; },
@@ -441,15 +497,17 @@
 
     // ---------- affichage ----------
     let lastHud = 0;
+    const narrow = matchMedia("(max-width: 640px)");        // bandeau de chiffres : sans les unités évidentes
     function updateHud(force) {
       const now = performance.now();
       if (!force && now - lastHud < 100) return;
       lastHud = now;
+      updateLabels();
       field("km").textContent = fr(at(km, f), 2);
       field("time").textContent = chrono(at(T.time_s, f));
       const pc = at(T.pace, f);
-      field("pace").textContent = pc ? `${paceLabel(pc)} /km` : "—";
-      if (hasHr) { const h = at(T.hr, f); field("hr").textContent = h ? `${Math.round(h)} bpm` : "—"; }
+      field("pace").textContent = pc ? `${paceLabel(pc)}${narrow.matches ? "" : " /km"}` : "—";
+      if (hasHr) { const h = at(T.hr, f); field("hr").textContent = h ? `${Math.round(h)}${narrow.matches ? "" : " bpm"}` : "—"; }
       if (hasAlt) {
         const a = at(T.alt, f), g = at(T.grade, f);
         field("alt").textContent = a != null ? `${fr(a)} m` : "—";
@@ -473,6 +531,14 @@
     function advance(dt) {
       const p = flight();
       if (mode === "follow") preload(14);
+      if (hold) {
+        hold.left -= dt;
+        if (hold.left > 0) return;
+        endHold();
+        rate = 0.12;                       // repart en douceur
+      }
+      const stop = showSummits ? scene.nextStop(stops, f, held) : null;
+      const stopAt = stop == null ? Infinity : stop / (n - 1) * p.duration;
       // une tuile du passage suivant manque : ralentir en douceur plutôt que montrer un trou
       if (lite || base === "osm" || map.areTilesLoaded()) shownAt = performance.now();
       const ready = readyAt(Math.min(tau + 0.8, p.duration)) && readyAt(tau) && performance.now() - shownAt < 700;
@@ -480,8 +546,9 @@
       const ending = clamp((p.duration - tau) / 1.5, 0.15, 1);
       const approach = shift && shift.total > 2 ? clamp(0.15 + 0.85 * (1 - shift.left / shift.total), 0, 1) : 1;
       rate += (goal * approach - rate) * (1 - Math.exp(-dt / 0.45));
-      tau = Math.min(p.duration, tau + dt * rate * ending);
+      tau = Math.min(p.duration, stopAt, tau + dt * rate * ending * scene.brake(stopAt - tau));
       f = tau / p.duration * (n - 1);
+      if (stop != null && tau >= stopAt - 1e-9) { f = stop; startHold(stop); return; }
       if (tau >= p.duration - 0.01) finish();
     }
 
@@ -528,7 +595,7 @@
     }
 
     function play() {
-      if (f >= n - 1.01) { f = 0; tau = 0; }
+      if (f >= n - 1.01) { f = 0; tau = 0; held = null; }
       revealAll = false;
       playing = true;
       rate = 0;
@@ -545,6 +612,8 @@
     }
     function finish() {
       pause();
+      endHold();
+      held = null;
       f = n - 1; tau = flight().duration;
       revealAll = true;
       if (mode === "free") { updateHud(true); return; }
@@ -557,6 +626,8 @@
     }
     function seek(x) {
       f = clamp(x, 0, n - 1);
+      endHold();
+      held = null;
       tau = f / (n - 1) * flight().duration;
       if (mode === "follow") { glide(0.7); wake(); }
       updateHud(true);
@@ -635,6 +706,10 @@
         g.lineTo(w, h); g.closePath();
         g.globalAlpha = alpha; g.fillStyle = ramp ? grad : "#fff"; g.fill();
         g.globalAlpha = 1;
+        for (const s of summits) {          // repère de chaque sommet sur le profil
+          g.fillStyle = "#fab005";
+          g.fillRect(X(s.i) - 0.75, 0, 1.5, h);
+        }
         if (altVals) {
           g.beginPath();
           last = altVals.find((v) => v != null);
@@ -693,9 +768,17 @@
       else if (b.dataset.metric) setMetric(b.dataset.metric);
       else if (b.dataset.base) setBase(b.dataset.base);
       else if (b.dataset.act === "play") (playing ? pause : play)();
+      else if (b.dataset.act === "summits") {
+        showSummits = !showSummits;
+        b.setAttribute("aria-pressed", String(showSummits));
+        if (!showSummits) endHold();
+        updateLabels();
+        map.triggerRepaint();
+      }
       else if (b.dataset.act === "speed") {
         speedIdx = (speedIdx + 1) % SPEEDS.length;
         b.textContent = `${fr(SPEEDS[speedIdx], SPEEDS[speedIdx] < 1 ? 1 : 0)}×`;
+        endHold();
         flight();
         if (mode === "follow") follow(1.8);
       } else if (b.dataset.act === "zoom-in" || b.dataset.act === "zoom-out") {
@@ -729,6 +812,9 @@
     });
     function resize() { map.resize(); needs = {}; loadedUpTo = -1; drawProfile(); if (mode !== "free") map.jumpTo(cameraOptions(cam)); }
     new ResizeObserver(() => resize()).observe(host);
+    // téléphone : fiche d'un sommet posée juste au-dessus du panneau, déplié ou non
+    new ResizeObserver(() => $(".fly-summit").style.setProperty("--panel",
+      `${host.clientHeight - $(".fly-bottom").offsetTop + 8}px`)).observe($(".fly-bottom"));
 
     // ---------- ouverture ----------
     setView("follow");

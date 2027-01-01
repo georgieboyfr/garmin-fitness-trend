@@ -52,16 +52,21 @@ export function eyeOf(c) {
   return [c.x - Math.sin(c.b * RAD) * s, c.y - Math.cos(c.b * RAD) * s, c.z + c.d * Math.cos(c.p * RAD)];
 }
 
-/** Part masquée (0 à 1) de la ligne de vue entre un point au sol et l'œil. */
-export function occlusion(ground, from, eye, steps = 14) {
+/** Part masquée (0 à 1) de la ligne de vue entre un point au sol et l'œil : nulle tant que le relief ne
+    dépasse pas la ligne de `slack` mètres, entière `range` mètres plus haut. */
+export function occlusion(ground, from, eye, steps = 14, slack = 12, range = 40) {
   let worst = 0;
   for (let k = 1; k <= steps; k++) {
     const u = (k / steps) ** 1.5;                      // plus serré près du point regardé
-    const over = ground(lerp(from[0], eye[0], u), lerp(from[1], eye[1], u)) - (lerp(from[2], eye[2], u) + 12);
+    const over = ground(lerp(from[0], eye[0], u), lerp(from[1], eye[1], u)) - (lerp(from[2], eye[2], u) + slack);
     if (over > worst) worst = over;
   }
-  return clamp(worst / 40, 0, 1);
+  return clamp(worst / range, 0, 1);
 }
+
+/** Coureur caché : aucune tolérance, et 3 m de marge. Sur un sommet arrondi, quelques mètres de relief
+    suffisent à le faire disparaître dès qu'il bascule sur l'autre versant. */
+export const hides = (ground, from, eye) => occlusion(ground, from, eye, 26, -3, 18);
 
 const BEARINGS = 24, PITCHES = [71, 64, 56, 46, 34];
 export const STEP_S = 0.1;                   // pas du plan de vol (s)
@@ -101,7 +106,7 @@ export function planFlight({ track, ground, duration, distance, pitch, shift = 0
         const eye = eyeOf({ x: c[0], y: c[1], z: c[2], d: distance, b: bearing, p: PITCHES[j] });
         let own = (Math.max(0, rel - 15) / 55) ** 2 + ((PITCHES[j] - pitch) / 20) ** 2 + 1.2 * clamp(uphill, -0.8, 0.8);
         own += 6 * clamp((ground(eye[0], eye[1]) + CLEARANCE_M * 1.5 - eye[2]) / 60, 0, 1);
-        for (const [p, w] of seen) own += w * occlusion(ground, p, eye);
+        for (const [p, w] of seen) own += w * (w === 5 ? 1.6 * hides(ground, p, eye) : occlusion(ground, p, eye));
         const s = i * PITCHES.length + j;
         let best = Infinity, from = 0;
         if (k === 0) best = 0;
@@ -137,7 +142,7 @@ export function planFlight({ track, ground, duration, distance, pitch, shift = 0
     let p = out.p[i];
     for (; p > 12; p -= 4) {
       const eye = eyeOf({ x: c[0], y: c[1], z: c[2], d: distance, b: out.b[i], p });
-      if (eye[2] > ground(eye[0], eye[1]) + CLEARANCE_M && occlusion(ground, me, eye) < 0.2) break;
+      if (eye[2] > ground(eye[0], eye[1]) + CLEARANCE_M && hides(ground, me, eye) === 0) break;
     }
     limit[i] = p;
   }
@@ -150,6 +155,41 @@ export function planFlight({ track, ground, duration, distance, pitch, shift = 0
 export function planAt(plan, t) {
   const i = t / STEP_S;
   return { x: sample(plan.x, i), y: sample(plan.y, i), z: sample(plan.z, i), b: sample(plan.b, i), p: sample(plan.p, i), d: plan.d, s: plan.s };
+}
+
+// ---------- arrêts aux sommets ----------
+export const HOLD_S = 3.2;                   // durée d'un arrêt à vitesse 1
+const SLOW_S = 1.4;                          // ralentissement avant l'arrêt, puis reprise
+const SWING_DEG = 26, PULL = 0.22;
+
+/** Durée d'un arrêt selon la vitesse du survol : plus court quand on va vite, jamais expédié. */
+export const holdFor = (speed) => clamp(HOLD_S / Math.sqrt(Math.max(speed, 1)), 1.6, HOLD_S);
+
+/** Prochain arrêt : premier sommet devant la position f, sauf celui où l'on vient de s'arrêter. */
+export const nextStop = (stops, f, held) => stops.find((i) => i >= f - 1e-6 && i !== held) ?? null;
+
+/** Part de la vitesse (0 à 1) à `left` secondes du prochain arrêt. */
+export const brake = (left) => clamp(left / SLOW_S, 0.12, 1);
+
+/** Caméra pendant l'arrêt (u de 0 à 1) : elle vise le sommet `top` (x, y, z), tourne un peu autour,
+    prend du recul, puis revient exactement au plan de vol. */
+export function holdPose(cam, u, side, top) {
+  const a = Math.sin(Math.PI * clamp(u, 0, 1)) ** 2;
+  return { ...cam, x: lerp(cam.x, top[0], a), y: lerp(cam.y, top[1], a), z: lerp(cam.z, top[2], a),
+    b: cam.b + side * SWING_DEG * a, d: cam.d * (1 + PULL * a) };
+}
+
+/** Sens de rotation de l'arrêt qui garde le coureur visible : 1, -1, ou 0 (recul seul) ; null si
+    bouger le cacherait, la caméra reste alors sur le plan de vol. */
+export function holdSide({ cam, top, ground, sides = [1, -1, 0] }) {
+  const me = [top[0], top[1], top[2] + 6];
+  for (const side of sides) {
+    if ([0.25, 0.4, 0.5].every((u) => {
+      const eye = eyeOf(holdPose(cam, u, side, top));
+      return hides(ground, me, eye) === 0 && eye[2] > ground(eye[0], eye[1]) + CLEARANCE_M;
+    })) return side;
+  }
+  return null;
 }
 
 /** Vue d'ensemble : distance qui cadre la trace, cap et inclinaison qui en cachent le moins. */

@@ -758,3 +758,8 @@ Audit de l'existant et plan module par module, validés avant la phase 1.
   - Séances face aux cibles : allure médiane à 2 % près de la plage, FC des efforts d'au moins 3 min en terrain vallonné. Constat seulement.
   - Descentes : pas ajoutées au HRSS, faute de coefficient reconnu ; pentes de 10 % et plus, 7 jours face aux 8 semaines d'avant, inhabituel au-delà de 110 % de la plus grosse.
   - Découplage en vallonné : sur la VAP, seulement si le facteur de pente moyen des deux moitiés est à 15 % près.
+- **Sommets du survol 3D** (demande de Greg du 1er janvier 2027 : noter les sommets, petit arrêt, altitude ; repères choisis en autonomie, à valider) :
+  - Sommet = point haut avec 40 m de montée avant et de descente après, ou sommet / col nommé à 60 m au plus de la trace. Arrêt de 3,2 s à vitesse 1, 1,6 s au minimum ; 8 au plus, les plus marqués ; aucun dans les 150 premiers et derniers mètres.
+  - Nom : montée nommée par le coureur, puis sommet ou col d'OpenStreetMap à 150 m au plus, puis fort, belvédère ou refuge. Altitude d'OpenStreetMap si elle confirme celle de la sortie à 30 m près.
+  - Envoyé à Overpass : des carrés de 0,1°, la précision retenue pour la météo ; désactivable (`SUMMITS=0`).
+  - Coureur toujours visible (remarque de Greg du 1er janvier 2027) : le plan de vol refuse que le relief passe devant lui, avec 3 m de marge, quitte à redresser la caméra.

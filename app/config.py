@@ -29,6 +29,8 @@ class Config:
     backup_dir: Path | None = None
     # météo des sorties (weather.py) : position arrondie et jour envoyés à Open-Meteo
     weather: bool = True
+    # noms des sommets du survol 3D (summits.py) : carrés de 0,1° demandés à OpenStreetMap (Overpass)
+    summits: bool = True
 
     @property
     def db_path(self) -> Path:
@@ -104,6 +106,7 @@ def load_config(env=None) -> Config:
         ntfy_url=(env.get("NTFY_URL") or "").strip(),
         ntfy_token=(env.get("NTFY_TOKEN") or "").strip(),
         backup_dir=Path(raw) if (raw := (env.get("BACKUP_DIR") or "").strip()) else None,
+        summits=(env.get("SUMMITS") or "1").strip().lower() not in ("0", "non", "no", "off", "false"),
         weather=(env.get("WEATHER") or "1").strip().lower() not in ("0", "non", "no", "off", "false"),
     )
     if not cfg.hr_rest < cfg.lthr < cfg.hr_max:
