@@ -123,41 +123,67 @@ const walk = (corners, step = 10) => corners.slice(1).flatMap(([c, d], k) => {
   return Array.from({ length: m }, (_, i) => [s.lerp(a, c, i / m), s.lerp(b, d, i / m)]);
 });
 
-test("demi-tour au sommet : la caméra pivote pendant l'arrêt, sans revenir en arrière", () => {
-  const ground = (x, y) => 520 * Math.exp(-(x * x + y * y) / (2 * 600 ** 2));
+// côté de l'œil : 1 en pleine vallée, face au versant ; -1 en amont, versant de dos
+const sideOf = (ground, [x, y], eye) => {
+  const e = 60, gx = ground(x + e, y) - ground(x - e, y), gy = ground(x, y + e) - ground(x, y - e);
+  return -((eye[0] - x) * gx + (eye[1] - y) * gy) / (Math.hypot(gx, gy) * Math.hypot(eye[0] - x, eye[1] - y));
+};
+
+test("crête franchie : versant toujours de face, demi-tour commencé avant, sans à-coup ni tracé caché", () => {
+  const ground = (x) => 1.3 * 420 / (1 + (x / 260) ** 2);          // crête nord-sud
+  const west = [[-700, -2600], [-250, -1500], [-180, -200]], east = [[180, 0], [250, 1300], [700, 2400]];
+  for (const corners of [[...west, ...east], [...west, [180, -100], [250, -1500], [700, -2600]], [...east].reverse().concat([...west].reverse())]) {
+    const pts = walk(corners), track = trackOn(ground, pts), last = pts.length - 1;
+    for (const duration of [40, 20]) {
+      const plan = s.planFlight({ track, ground, duration, distance: last * 10 / duration * 4.5 * 1.3, pitch: 66 });
+      let back = 0, all = 0, hidden = 0, seen = 0, prev = null, speed = 0, jerk = 0;
+      for (let w = 0; w < plan.clock.total; w += 0.1) {
+        const cam = s.filmAt(plan, w), eye = s.eyeOf(cam), f = plan.clock.course(w).t / duration * last;
+        const at = [s.sample(track.x, f), s.sample(track.y, f)];
+        if (Math.abs(at[0]) > 100) { all++; if (sideOf(ground, at, eye) < 0) back++; }
+        for (let q = 0; q <= 4; q++) {           // suite du parcours ; de l'autre côté de la crête, elle se cache forcément un instant
+          const k = f + q * last / duration;
+          if (k < 0 || k > last) continue;
+          seen++;
+          if (s.occlusion(ground, [s.sample(track.x, k), s.sample(track.y, k), s.sample(track.z, k) + 6], eye, 60, 0, 1) > 0) hidden++;
+        }
+        if (prev != null) { const v = (cam.b - prev) / 0.1; jerk = Math.max(jerk, Math.abs(v - speed)); speed = v; }
+        prev = cam.b;
+      }
+      assert.ok(back / all < 0.04, `de dos ${back}/${all} sur ${duration}`);
+      assert.ok(hidden / seen < 0.1, `suite cachée ${hidden}/${seen}`);
+      assert.ok(jerk < 1, `à-coup ${jerk.toFixed(2)}`);
+      const cross = pts.findIndex((p, k) => k && Math.sign(p[0]) !== Math.sign(pts[k - 1][0])) / last * duration;
+      const mid = s.planAt(plan, cross).b, start = s.planAt(plan, cross - 5 * duration / 40).b, end = s.planAt(plan, cross + 5 * duration / 40).b;
+      assert.ok(Math.abs(mid - start) > 0.2 * Math.abs(end - start), "déjà en train de tourner au passage de la crête");
+    }
+  }
+});
+
+test("le coureur ralentit pendant un demi-tour de caméra, pas ailleurs", () => {
+  const ground = (x) => 1.3 * 420 / (1 + (x / 260) ** 2);
+  const pts = walk([[-700, -2600], [-250, -1500], [-180, -200], [180, 0], [250, 1300], [700, 2400]]), track = trackOn(ground, pts);
+  const plan = s.planFlight({ track, ground, duration: 40, distance: 700, pitch: 66 });
+  const pace = Array.from({ length: 81 }, (_, i) => s.paceAt(plan, i / 2));
+  assert.ok(Math.min(...pace) < 0.8 && Math.min(...pace) >= 0.49, String(Math.min(...pace)));
+  assert.ok(pace[4] > 0.99);
+});
+
+test("arrêt au sommet : la caméra s'y tourne vers la suite, toujours dans le même sens", () => {
+  const ground = (x, y) => 60 * Math.exp(-(x * x + y * y) / (2 * 900 ** 2));      // presque plat : vue de derrière
   for (const side of [-1, 1]) {
     const pts = walk([[0, -2600], [0, 0], [side * 1300, -2250]]), track = trackOn(ground, pts);
     const stop = { t: 260 / (pts.length - 1) * 40, hold: 3.2 };
     const plan = s.planFlight({ track, ground, duration: 40, distance: 800, pitch: 66, stops: [stop] });
-    const exit = side * 150, off = (t, u) => Math.abs(s.wrap180(s.planAt(plan, t, u).b - exit));
-    assert.ok(off(stop.t, 0) - off(stop.t, 1) > 15, "tourne pendant l'arrêt");
-    assert.ok(off(stop.t, 1) < 60, `reprise à ${off(stop.t, 1)}° de la suite`);
+    const off = (u) => Math.abs(s.wrap180(s.planAt(plan, stop.t, u).b - side * 150));
+    assert.ok(off(0) - off(1) > 15 && off(1) < 70, `${off(0)} puis ${off(1)}`);
     let prev = s.planAt(plan, stop.t - 2).b;
     for (let u = 0; u <= 1; u += 0.05) {
       const b = s.planAt(plan, stop.t, u).b;
-      assert.ok((b - prev) * side > -0.5, "toujours du même côté");
+      assert.ok((b - prev) * side > -0.5);
       prev = b;
     }
     assert.ok(Math.abs(s.planAt(plan, stop.t, 1).b - s.planAt(plan, stop.t + 1e-3).b) < 0.1, "reprise sans saut");
-  }
-});
-
-test("changement de versant sans sommet : le coureur ralentit, la caméra a tourné à temps", () => {
-  const ground = (x) => 1.3 * Math.max(0, 700 - 0.5 * x);
-  const pts = walk([[300, -1800], [500, 0], [640, 500], [700, 500], [1000, -1800]]), track = trackOn(ground, pts), last = pts.length - 1;
-  for (const duration of [40, 20, 10]) {
-    const plan = s.planFlight({ track, ground, duration, distance: 300 * 45 / duration + 300, pitch: 66 });
-    let side = 0, slow = 1;
-    for (let t = 1; t < duration - 3.5; t += 0.1) {
-      const k = t / duration * last, a = (q) => pts[Math.min(last, Math.max(0, Math.round(q)))];
-      const [x0, y0] = a(k), [x1, y1] = a(k + 3 * last / duration);
-      const heading = Math.atan2(x1 - x0, y1 - y0) * 180 / Math.PI;
-      if (Math.abs(s.wrap180(s.planAt(plan, t).b - heading)) > 80) side += 0.1 / s.paceAt(plan, t);
-      slow = Math.min(slow, s.paceAt(plan, t));
-    }
-    assert.ok(side < 1, `de côté ou de face ${side.toFixed(1)} s sur ${duration}`);
-    assert.ok(slow < 0.75 && slow >= 0.49, `ralenti ${slow}`);
-    if (duration === 40) assert.ok(s.paceAt(plan, 1) > 0.999, "pas de ralenti loin du pivot");
   }
 });
 

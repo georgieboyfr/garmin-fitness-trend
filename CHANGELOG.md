@@ -4,6 +4,18 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.10.2] - 2027-01-01
+
+Base inchangée (version 25).
+
+### Corrigé
+- Survol 3D : sur un versant, la caméra se place côté vallée et le montre de face, que le coureur monte, descende ou le longe. La 1.10.1 cherchait à rester derrière lui et se retrouvait en amont, versant de dos. Elle ne suit de derrière que sur le plat et les crêtes.
+- Le tracé autour du coureur (ce qu'il vient de parcourir et la suite) compte autant que lui : la caméra évite qu'il passe derrière la montagne.
+- En changeant de versant, la caméra commence à tourner avant la crête, même pour un demi-tour complet, et plus en douceur.
+
+### Modifié
+- La vue « Derrière » s'appelle « Suivi ».
+
 ## [1.10.1] - 2027-01-01
 
 Base inchangée (version 25).

@@ -23,7 +23,7 @@
   const BASE_ZOOM = 12;                 // couche de fond, chargée d'avance sous les photos nettes
   const ORBIT_S = 45;                   // durée de la rotation lente de la vue d'ensemble
   const VIEWS = {                       // caméra de suivi : inclinaison préférée, éloignement
-    follow: { label: "Derrière", pitch: 66, far: 1 },
+    follow: { label: "Suivi", pitch: 66, far: 1 },
     drone: { label: "Drone", pitch: 52, far: 1.9 },
     free: { label: "Libre" },
   };

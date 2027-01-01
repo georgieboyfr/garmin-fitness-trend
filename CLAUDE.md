@@ -154,6 +154,9 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
   - [ ] v1.10.1 (1er janvier 2027, remarques de Greg après installation de la 1.10.0) : caméra du survol aux changements de versant, Plan HD par défaut ; reste, par Greg, le tag, la mise à jour du Synology et la vérification sur ses sorties
     - `survol_scene.js` : plan de vol en temps de film (`clockOf` : ralentis `paceAt` et arrêts `stops` compris), deux passes ; `planAt(plan, t, u)` en temps de course, `filmAt(plan, w)` en temps de film.
 
+  - [ ] v1.10.2 (1er janvier 2027, remarque de Greg : la 1.10.1 n'a rien changé, il faut le versant de face et le tracé visible) : reste, par Greg, le tag, la mise à jour du Synology et la vérification sur sa sortie du Mont Jalla
+    - `planFlight` : `flank` (versant sous le coureur) et `facing` (côté de l'œil), poids `FACE` et `TRACE`. Réglé sur le vrai relief du Jalla (tuiles Terrarium), parcours reconstitués.
+
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 
 ## Commandes
