@@ -107,18 +107,67 @@ test("arrêts : prochain sommet, pas deux fois le même, reprise après un saut"
   assert.ok(s.holdFor(1) > s.holdFor(4) && s.holdFor(8) >= 1.6);
 });
 
-test("arrêt : la caméra part du plan de vol et y revient, sans à-coup", () => {
+test("arrêt : la caméra part du plan de vol et y revient, sans balayage", () => {
   const cam = { x: 1, y: 2, z: 3, b: 350, p: 60, d: 800, s: 0.1 };
   for (const u of [0, 1]) {
-    const c = s.holdPose(cam, u, 1, [50, 60, 70]);
-    assert.ok(Math.abs(c.x - cam.x) < 1e-9 && Math.abs(c.b - cam.b) < 1e-9 && Math.abs(c.d - cam.d) < 1e-9);
+    const c = s.holdPose(cam, u, [50, 60, 70]);
+    assert.ok(Math.abs(c.x - cam.x) < 1e-9 && Math.abs(c.d - cam.d) < 1e-9);
   }
-  const mid = s.holdPose(cam, 0.5, -1, [50, 60, 70]);
+  const mid = s.holdPose(cam, 0.5, [50, 60, 70]);
   assert.deepEqual([mid.x, mid.y, mid.z], [50, 60, 70]);
-  assert.ok(mid.b < cam.b - 20 && mid.d > cam.d && mid.p === cam.p);
-  let worst = 0;
-  for (let u = 0; u < 1; u += 0.01) worst = Math.max(worst, Math.abs(s.holdPose(cam, u + 0.01, 1, [0, 0, 0]).b - s.holdPose(cam, u, 1, [0, 0, 0]).b));
-  assert.ok(worst < 1);
+  assert.ok(mid.b === cam.b && mid.p === cam.p && mid.d > cam.d);
+});
+
+const walk = (corners, step = 10) => corners.slice(1).flatMap(([c, d], k) => {
+  const [a, b] = corners[k], m = Math.round(Math.hypot(c - a, d - b) / step);
+  return Array.from({ length: m }, (_, i) => [s.lerp(a, c, i / m), s.lerp(b, d, i / m)]);
+});
+
+test("demi-tour au sommet : la caméra pivote pendant l'arrêt, sans revenir en arrière", () => {
+  const ground = (x, y) => 520 * Math.exp(-(x * x + y * y) / (2 * 600 ** 2));
+  for (const side of [-1, 1]) {
+    const pts = walk([[0, -2600], [0, 0], [side * 1300, -2250]]), track = trackOn(ground, pts);
+    const stop = { t: 260 / (pts.length - 1) * 40, hold: 3.2 };
+    const plan = s.planFlight({ track, ground, duration: 40, distance: 800, pitch: 66, stops: [stop] });
+    const exit = side * 150, off = (t, u) => Math.abs(s.wrap180(s.planAt(plan, t, u).b - exit));
+    assert.ok(off(stop.t, 0) - off(stop.t, 1) > 15, "tourne pendant l'arrêt");
+    assert.ok(off(stop.t, 1) < 60, `reprise à ${off(stop.t, 1)}° de la suite`);
+    let prev = s.planAt(plan, stop.t - 2).b;
+    for (let u = 0; u <= 1; u += 0.05) {
+      const b = s.planAt(plan, stop.t, u).b;
+      assert.ok((b - prev) * side > -0.5, "toujours du même côté");
+      prev = b;
+    }
+    assert.ok(Math.abs(s.planAt(plan, stop.t, 1).b - s.planAt(plan, stop.t + 1e-3).b) < 0.1, "reprise sans saut");
+  }
+});
+
+test("changement de versant sans sommet : le coureur ralentit, la caméra a tourné à temps", () => {
+  const ground = (x) => 1.3 * Math.max(0, 700 - 0.5 * x);
+  const pts = walk([[300, -1800], [500, 0], [640, 500], [700, 500], [1000, -1800]]), track = trackOn(ground, pts), last = pts.length - 1;
+  for (const duration of [40, 20, 10]) {
+    const plan = s.planFlight({ track, ground, duration, distance: 300 * 45 / duration + 300, pitch: 66 });
+    let side = 0, slow = 1;
+    for (let t = 1; t < duration - 3.5; t += 0.1) {
+      const k = t / duration * last, a = (q) => pts[Math.min(last, Math.max(0, Math.round(q)))];
+      const [x0, y0] = a(k), [x1, y1] = a(k + 3 * last / duration);
+      const heading = Math.atan2(x1 - x0, y1 - y0) * 180 / Math.PI;
+      if (Math.abs(s.wrap180(s.planAt(plan, t).b - heading)) > 80) side += 0.1 / s.paceAt(plan, t);
+      slow = Math.min(slow, s.paceAt(plan, t));
+    }
+    assert.ok(side < 1, `de côté ou de face ${side.toFixed(1)} s sur ${duration}`);
+    assert.ok(slow < 0.75 && slow >= 0.49, `ralenti ${slow}`);
+    if (duration === 40) assert.ok(s.paceAt(plan, 1) > 0.999, "pas de ralenti loin du pivot");
+  }
+});
+
+test("horloge du film : arrêts et ralentis comptés, aller-retour exact", () => {
+  const plan = s.planFlight({ track: trackOn(flat, line(600, 10)), ground: flat, duration: 40, distance: 900, pitch: 66, stops: [{ t: 25, hold: 2 }, { t: 10, hold: 3 }] });
+  const c = plan.clock;
+  assert.ok(Math.abs(c.total - 45) < 1e-6);
+  assert.ok(Math.abs(c.film(10, 0) - 10) < 1e-6 && Math.abs(c.film(10, 1) - 13) < 1e-6 && Math.abs(c.film(30) - 35) < 1e-6);
+  assert.deepEqual(c.course(11.5), { t: 10, still: true });
+  for (const t of [0, 5, 12.34, 24.9, 33, 40]) assert.ok(Math.abs(c.course(c.film(t)).t - t) < 1e-6);
 });
 
 test("changement de versant : coureur jamais caché, rotation douce, arrêts compris", () => {
@@ -130,26 +179,28 @@ test("changement de versant : coureur jamais caché, rotation douce, arrêts com
     return Array.from({ length: m }, (_, i) => [s.lerp(a, c, i / m), s.lerp(b, d, i / m)]);
   });
   const track = trackOn(ground, pts), last = pts.length - 1;
+  const nearest = (a, b) => pts.reduce((m, p, k) => Math.hypot(p[0] - a, p[1] - b) < Math.hypot(pts[m][0] - a, pts[m][1] - b) ? k : m, 0);
   // contrôle plus fin que celui du plan de vol : le relief ne dépasse jamais la ligne de vue
   const visible = (me, eye) => Array.from({ length: 120 }, (_, k) => ((k + 1) / 120) ** 1.5)
     .every((u) => ground(s.lerp(me[0], eye[0], u), s.lerp(me[1], eye[1], u)) <= s.lerp(me[2], eye[2], u));
   for (const duration of [60, 15]) {
-    const plan = s.planFlight({ track, ground, duration, distance: duration === 60 ? 980 : 3900, pitch: 66 });
+    const plan = s.planFlight({ track, ground, duration, distance: duration === 60 ? 980 : 3900, pitch: 66,
+      stops: tops.map(([a, b]) => ({ t: nearest(a, b) / last * duration, hold: 2 })) });
     for (let t = 0; t < duration; t += 0.1) {
       const f = t / duration * last, cam = s.planAt(plan, t);
       const me = [s.sample(track.x, f), s.sample(track.y, f), s.sample(track.z, f) + 6];
       assert.ok(visible(me, s.eyeOf(cam)), `caché à ${t.toFixed(1)} s sur ${duration}`);
-      assert.ok(Math.abs(s.planAt(plan, t + 0.1).b - cam.b) < 3);
+      assert.ok(Math.abs(s.filmAt(plan, plan.clock.film(t) + 0.1).b - cam.b) < 3);
     }
     for (const [a, b] of tops) {
-      const i = pts.reduce((m, p, k) => Math.hypot(p[0] - a, p[1] - b) < Math.hypot(pts[m][0] - a, pts[m][1] - b) ? k : m, 0);
-      const cam = s.planAt(plan, i / last * duration), top = [track.x[i], track.y[i], track.z[i]];
-      const side = s.holdSide({ cam, top, ground });
-      assert.ok(side === 1 || side === -1);
-      for (let u = 0; u <= 1; u += 0.05) assert.ok(visible([top[0], top[1], top[2] + 6], s.eyeOf(s.holdPose(cam, u, side, top))));
+      const i = nearest(a, b);
+      const at = i / last * duration, top = [track.x[i], track.y[i], track.z[i]];
+      assert.ok(s.holdClear({ plan, t: at, top, ground }));
+      for (let u = 0; u <= 1; u += 0.05) assert.ok(visible([top[0], top[1], top[2] + 6], s.eyeOf(s.holdPose(s.planAt(plan, at, u), u, top))));
     }
   }
-  assert.equal(s.holdSide({ cam: { x: 0, y: 0, z: 0, b: 0, p: 60, d: 500 }, top: [0, 0, 0], ground: (x, y) => Math.hypot(x, y) * 3 }), null);
+  const pit = (x, y) => Math.hypot(x, y) * 3, hole = s.planFlight({ track: trackOn(flat, line(20, 1)), ground: flat, duration: 5, distance: 500, pitch: 66 });
+  assert.equal(s.holdClear({ plan: hole, t: 0, top: [0, 0, 0], ground: pit }), false);
 });
 
 test("Plan HD : tuile blanche ou absente remplacée par l'autre fond, une seule fois", async () => {

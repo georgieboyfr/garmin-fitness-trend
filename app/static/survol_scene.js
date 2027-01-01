@@ -72,29 +72,74 @@ const BEARINGS = 24, PITCHES = [71, 64, 56, 46, 34];
 export const STEP_S = 0.1;                   // pas du plan de vol (s)
 const CLEARANCE_M = 55;                      // hauteur minimale de l'œil au-dessus du sol
 
+const SIDE = 0.7;                            // préférence pour l'œil côté aval (versant vu de face)
+const TURN = 17, TILT = 13;                  // vitesses de rotation et d'inclinaison confortables (°/s)
+const SLOWEST = 0.5;                         // ralenti du coureur pendant que la caméra change de côté
+
+/** Horloge du plan de vol : temps de film w(t) pour chaque pas du temps de course t, ralentis compris,
+    puis arrêts `stops` ([{ t, hold }], en secondes). `pace` : vitesse du coureur, de SLOWEST à 1. */
+function clockOf(duration, pace, stops) {
+  const w = new Float64Array(pace.length);
+  for (let i = 1; i < w.length; i++) w[i] = w[i - 1] + Math.min(STEP_S, Math.max(0, duration - (i - 1) * STEP_S)) / ((pace[i - 1] + pace[i]) / 2);
+  const run = (t) => sample(w, t / STEP_S), list = [];
+  let held = 0;
+  for (const s of [...stops].sort((a, b) => a.t - b.t)) { list.push({ t: s.t, hold: s.hold, w: run(s.t) + held }); held += s.hold; }
+  const total = w[w.length - 1] + held;
+  return {
+    total,
+    /** Temps de film au temps de course t ; u : part écoulée (0 à 1) de l'arrêt qui s'y trouve. */
+    film(t, u = 0) {
+      let add = 0;
+      for (const s of list) add += s.t < t - 1e-6 ? s.hold : s.t < t + 1e-6 ? u * s.hold : 0;
+      return run(t) + add;
+    },
+    /** Inverse : { t, still } ; still pendant un arrêt. */
+    course(film) {
+      let v = film;
+      for (const s of list) {
+        if (film >= s.w + s.hold) v -= s.hold;
+        else { if (film >= s.w) return { t: s.t, still: true }; break; }
+      }
+      let lo = 0, hi = w.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (w[m] <= v) lo = m; else hi = m; }
+      return { t: Math.min(duration, (lo + clamp((v - w[lo]) / Math.max(1e-9, w[hi] - w[lo]), 0, 1)) * STEP_S), still: false };
+    },
+  };
+}
+
 /**
  * Plan de vol complet, calculé d'avance : la caméra anticipe le relief au lieu d'y réagir.
- * Une image clé par seconde ; pour chacune, 24 caps et 5 inclinaisons sont notés (coureur ou suite du
- * parcours cachés, œil trop près du sol, versant vu de dos, écart à la vue de derrière), puis
+ * Une image clé par seconde de film ; pour chacune, 24 caps et 5 inclinaisons sont notés (coureur ou
+ * suite du parcours cachés, œil trop près du sol, versant vu de dos, écart à la vue de derrière), puis
  * l'enchaînement le moins coûteux est retenu en pénalisant les rotations (Viterbi) et lissé.
- * track : {x, y, z} régulier en distance ; ground(x, y) : altitude du relief affiché.
+ * Deux passes : là où la première tourne beaucoup ou montre le coureur de côté (changement de versant,
+ * demi-tour), il ralentit dans la seconde, et la caméra a fini de tourner plus tôt sur le parcours.
+ * Les arrêts aux sommets font partie du film : la caméra s'y tourne vers la suite.
+ * track : {x, y, z} régulier en distance ; ground(x, y) : altitude du relief affiché ;
+ * stops : [{ t, hold }], temps de course et durée de chaque arrêt (s).
  */
-export function planFlight({ track, ground, duration, distance, pitch, shift = 0.1 }) {
+export function planFlight({ track, ground, duration, distance, pitch, shift = 0.1, stops = [] }) {
   const n = track.x.length, last = n - 1;
   const perS = last / duration;              // points de la trace par seconde de survol
   const at = (t) => clamp(t * perS, 0, last);
   const sx = smooth(track.x, 1.0 * perS), sy = smooth(track.y, 1.0 * perS), sz = smooth(track.z, 1.5 * perS);
   const target = (t) => { const f = at(t + 0.7); return [sample(sx, f), sample(sy, f), sample(sz, f)]; };
   const pointAt = (t) => { const f = at(t); return [sample(track.x, f), sample(track.y, f), sample(track.z, f) + 6]; };
+  const N = Math.ceil(duration / STEP_S) + 1, time = (i) => Math.min(i * STEP_S, duration);
 
-  const K = Math.max(2, Math.ceil(duration) + 1), S = BEARINGS * PITCHES.length;
-  const back = new Int16Array(K * S);
-  let cost = new Float64Array(S), next = new Float64Array(S);
-  let heading = 0;
-  for (let k = 0; k < K; k++) {
-    const t = Math.min(k, duration), c = target(t);
-    const a = pointAt(t - 1.5), b = pointAt(t + 3.5);
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 20) heading = Math.atan2(b[0] - a[0], b[1] - a[1]) / RAD;
+  // sens de marche, vu sur quelques secondes ; à l'arrêt, celui de la suite
+  let known = 0;
+  const headingAt = (t, still) => {
+    const a = pointAt(still ? t : t - 1.5), b = pointAt(t + 3.5);
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 20) known = Math.atan2(b[0] - a[0], b[1] - a[1]) / RAD;
+    return known;
+  };
+
+  const views = new Map();                   // notes des 120 vues d'un instant, communes aux deux passes
+  const score = (t, heading) => {
+    const key = `${t.toFixed(2)}/${heading.toFixed(1)}`;
+    if (views.has(key)) return views.get(key);
+    const own = new Float64Array(BEARINGS * PITCHES.length), c = target(t);
     const seen = [[pointAt(t), 5], [pointAt(t + 2), 2], [pointAt(t + 4), 1]];
     const g = 180;                           // pente générale du versant
     const gx = (ground(c[0] + g, c[1]) - ground(c[0] - g, c[1])) / (2 * g);
@@ -104,42 +149,75 @@ export function planFlight({ track, ground, duration, distance, pitch, shift = 0
       const uphill = -Math.sin(bearing * RAD) * gx - Math.cos(bearing * RAD) * gy;   // œil côté amont
       for (let j = 0; j < PITCHES.length; j++) {
         const eye = eyeOf({ x: c[0], y: c[1], z: c[2], d: distance, b: bearing, p: PITCHES[j] });
-        let own = (Math.max(0, rel - 15) / 55) ** 2 + ((PITCHES[j] - pitch) / 20) ** 2 + 1.2 * clamp(uphill, -0.8, 0.8);
-        own += 6 * clamp((ground(eye[0], eye[1]) + CLEARANCE_M * 1.5 - eye[2]) / 60, 0, 1);
-        for (const [p, w] of seen) own += w * (w === 5 ? 1.6 * hides(ground, p, eye) : occlusion(ground, p, eye));
-        const s = i * PITCHES.length + j;
+        let v = (Math.max(0, rel - 15) / 55) ** 2 + ((PITCHES[j] - pitch) / 20) ** 2 + SIDE * clamp(uphill, -0.8, 0.8);
+        v += 6 * clamp((ground(eye[0], eye[1]) + CLEARANCE_M * 1.5 - eye[2]) / 60, 0, 1);
+        for (const [p, w] of seen) v += w * (w === 5 ? 1.6 * hides(ground, p, eye) : occlusion(ground, p, eye));
+        own[i * PITCHES.length + j] = v;
+      }
+    }
+    views.set(key, own);
+    return own;
+  };
+
+  // caps et inclinaisons, image clé par image clé, sur une horloge donnée
+  const film = (clock) => {
+    const K = Math.max(2, Math.ceil(clock.total) + 1), P = PITCHES.length, S = BEARINGS * P;
+    const back = new Int16Array(K * S);
+    let cost = new Float64Array(S), next = new Float64Array(S);
+    known = 0;
+    for (let k = 0; k < K; k++) {
+      const { t, still } = clock.course(Math.min(k, clock.total)), own = score(t, headingAt(t, still));
+      for (let s = 0; s < S; s++) {
+        const i = Math.floor(s / P), j = s % P;
         let best = Infinity, from = 0;
         if (k === 0) best = 0;
         else for (let q = 0; q < S; q++) {
-          const db = wrap180((i - Math.floor(q / PITCHES.length)) * 360 / BEARINGS);
-          const v = cost[q] + (db / 17) ** 2 + ((PITCHES[j] - PITCHES[q % PITCHES.length]) / 13) ** 2;
+          const db = wrap180((i - Math.floor(q / P)) * 360 / BEARINGS);
+          const v = cost[q] + (db / TURN) ** 2 + ((PITCHES[j] - PITCHES[q % P]) / TILT) ** 2;
           if (v < best) { best = v; from = q; }
         }
-        next[s] = best + own;
+        next[s] = best + own[s];
         back[k * S + s] = from;
       }
+      [cost, next] = [next, cost];
     }
-    [cost, next] = [next, cost];
-  }
-  let s = cost.indexOf(Math.min(...cost));
-  const kb = new Float64Array(K), kp = new Float64Array(K);
-  for (let k = K - 1; k >= 0; k--) {
-    kb[k] = Math.floor(s / PITCHES.length) * 360 / BEARINGS;
-    kp[k] = PITCHES[s % PITCHES.length];
-    s = back[k * S + s];
-  }
-  for (let k = 1; k < K; k++) kb[k] = kb[k - 1] + wrap180(kb[k] - kb[k - 1]);     // sans saut à 360°
+    let s = cost.indexOf(Math.min(...cost));
+    const kb = new Float64Array(K), kp = new Float64Array(K);
+    for (let k = K - 1; k >= 0; k--) {
+      kb[k] = Math.floor(s / P) * 360 / BEARINGS;
+      kp[k] = PITCHES[s % P];
+      s = back[k * S + s];
+    }
+    for (let k = 1; k < K; k++) kb[k] = kb[k - 1] + wrap180(kb[k] - kb[k - 1]);     // sans saut à 360°
+    const F = Math.ceil(clock.total / STEP_S) + 1;
+    const fine = (arr, sigmaS) => smooth(Float64Array.from({ length: F }, (_, i) => sample(arr, Math.min(i * STEP_S, clock.total))), sigmaS / STEP_S);
+    return { F, b: fine(kb, 1.3), p: fine(kp, 1.3) };
+  };
 
-  const N = Math.ceil(duration / STEP_S) + 1;
-  const time = (i) => Math.min(i * STEP_S, duration);
-  const fine = (arr, sigmaS) => smooth(Float64Array.from({ length: N }, (_, i) => sample(arr, time(i))), sigmaS / STEP_S);
-  const out = { x: new Float64Array(N), y: new Float64Array(N), z: new Float64Array(N), b: fine(kb, 1.8), p: fine(kp, 1.5), d: distance, s: shift, duration };
+  // première passe à vitesse constante : où la caméra tourne-t-elle vite, ou filme-t-elle de côté ?
+  const even = new Float64Array(N).fill(1);
+  let clock = clockOf(duration, even, stops), shot = film(clock);
+  known = 0;
+  const need = even.map((_, i) => {
+    const t = time(i), w = clock.film(t, 1) / STEP_S;
+    const turn = Math.abs(sample(shot.b, w + 5) - sample(shot.b, w - 5));          // °/s
+    const off = Math.abs(wrap180(sample(shot.b, w) - headingAt(t, false)));
+    // de côté sans tourner : lacets dont la caméra garde l'axe, inutile de ralentir
+    const swing = Math.abs(sample(shot.b, w + 40) - sample(shot.b, w - 40));
+    return Math.max(clamp((turn - 7) / 9, 0, 1), clamp((off - 50) / 30, 0, 1) * clamp((swing - 15) / 30, 0, 1));
+  });
+  const calm = smooth(need, 0.8 / STEP_S);
+  const pace = calm.map((v) => 1 - (1 - SLOWEST) * clamp(v, 0, 1));
+  if (calm.some((v) => v > 0.05)) { clock = clockOf(duration, pace, stops); shot = film(clock); }
+
   // garde-fou après lissage : se redresser, à l'avance, là où le relief gênerait encore
-  const limit = new Float64Array(N);
-  for (let i = 0; i < N; i++) {
-    const t = time(i), c = target(t), me = pointAt(t);
+  const { F } = shot, limit = new Float64Array(F);
+  const out = { x: new Float64Array(F), y: new Float64Array(F), z: new Float64Array(F), b: shot.b, p: null,
+                d: distance, s: shift, duration, pace, clock };
+  for (let i = 0; i < F; i++) {
+    const { t } = clock.course(Math.min(i * STEP_S, clock.total)), c = target(t), me = pointAt(t);
     out.x[i] = c[0]; out.y[i] = c[1]; out.z[i] = c[2];
-    let p = out.p[i];
+    let p = shot.p[i];
     for (; p > 12; p -= 4) {
       const eye = eyeOf({ x: c[0], y: c[1], z: c[2], d: distance, b: out.b[i], p });
       if (eye[2] > ground(eye[0], eye[1]) + CLEARANCE_M && hides(ground, me, eye) === 0) break;
@@ -147,20 +225,27 @@ export function planFlight({ track, ground, duration, distance, pitch, shift = 0
     limit[i] = p;
   }
   const r = Math.round(1.6 / STEP_S);
-  const lowest = limit.map((_, i) => { let m = 90; for (let k = Math.max(0, i - r); k <= Math.min(N - 1, i + r); k++) m = Math.min(m, limit[k]); return m; });
+  const lowest = limit.map((_, i) => { let m = 90; for (let k = Math.max(0, i - r); k <= Math.min(F - 1, i + r); k++) m = Math.min(m, limit[k]); return m; });
   out.p = smooth(lowest, 0.7 / STEP_S);
   return out;
 }
 
-export function planAt(plan, t) {
-  const i = t / STEP_S;
+/** Caméra au temps de course t ; u : part écoulée (0 à 1) de l'arrêt s'il y en a un à cet instant. */
+export const planAt = (plan, t, u = 0) => filmAt(plan, plan.clock.film(t, u));
+
+/** Caméra au temps de film w (ralentis et arrêts compris). */
+export function filmAt(plan, w) {
+  const i = w / STEP_S;
   return { x: sample(plan.x, i), y: sample(plan.y, i), z: sample(plan.z, i), b: sample(plan.b, i), p: sample(plan.p, i), d: plan.d, s: plan.s };
 }
+
+/** Vitesse du coureur au temps de course t : ralentie pendant que la caméra change de côté. */
+export const paceAt = (plan, t) => sample(plan.pace, t / STEP_S);
 
 // ---------- arrêts aux sommets ----------
 export const HOLD_S = 3.2;                   // durée d'un arrêt à vitesse 1
 const SLOW_S = 1.4;                          // ralentissement avant l'arrêt, puis reprise
-const SWING_DEG = 26, PULL = 0.22;
+const PULL = 0.22;                          // recul pendant l'arrêt
 
 /** Durée d'un arrêt selon la vitesse du survol : plus court quand on va vite, jamais expédié. */
 export const holdFor = (speed) => clamp(HOLD_S / Math.sqrt(Math.max(speed, 1)), 1.6, HOLD_S);
@@ -171,25 +256,22 @@ export const nextStop = (stops, f, held) => stops.find((i) => i >= f - 1e-6 && i
 /** Part de la vitesse (0 à 1) à `left` secondes du prochain arrêt. */
 export const brake = (left) => clamp(left / SLOW_S, 0.12, 1);
 
-/** Caméra pendant l'arrêt (u de 0 à 1) : elle vise le sommet `top` (x, y, z), tourne un peu autour,
-    prend du recul, puis revient exactement au plan de vol. */
-export function holdPose(cam, u, side, top) {
+/** Caméra pendant l'arrêt (u de 0 à 1) : elle vise le sommet `top` (x, y, z) et prend du recul, puis
+    revient au plan de vol. Le cap reste celui du plan, qui la tourne déjà vers la suite du parcours :
+    tout balayage en plus serait à défaire ensuite. */
+export function holdPose(cam, u, top) {
   const a = Math.sin(Math.PI * clamp(u, 0, 1)) ** 2;
-  return { ...cam, x: lerp(cam.x, top[0], a), y: lerp(cam.y, top[1], a), z: lerp(cam.z, top[2], a),
-    b: cam.b + side * SWING_DEG * a, d: cam.d * (1 + PULL * a) };
+  return { ...cam, x: lerp(cam.x, top[0], a), y: lerp(cam.y, top[1], a), z: lerp(cam.z, top[2], a), d: cam.d * (1 + PULL * a) };
 }
 
-/** Sens de rotation de l'arrêt qui garde le coureur visible : 1, -1, ou 0 (recul seul) ; null si
-    bouger le cacherait, la caméra reste alors sur le plan de vol. */
-export function holdSide({ cam, top, ground, sides = [1, -1, 0] }) {
+/** Le recul garde-t-il le coureur visible pendant tout l'arrêt (au temps de course t) ? Sinon la caméra
+    reste sur le plan de vol. */
+export function holdClear({ plan, t, top, ground }) {
   const me = [top[0], top[1], top[2] + 6];
-  for (const side of sides) {
-    if ([0.25, 0.4, 0.5].every((u) => {
-      const eye = eyeOf(holdPose(cam, u, side, top));
-      return hides(ground, me, eye) === 0 && eye[2] > ground(eye[0], eye[1]) + CLEARANCE_M;
-    })) return side;
-  }
-  return null;
+  return [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].every((u) => {
+    const eye = eyeOf(holdPose(planAt(plan, t, u), u, top));
+    return hides(ground, me, eye) === 0 && eye[2] > ground(eye[0], eye[1]) + CLEARANCE_M;
+  });
 }
 
 /** Vue d'ensemble : distance qui cadre la trace, cap et inclinaison qui en cachent le moins. */

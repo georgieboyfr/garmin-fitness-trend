@@ -151,6 +151,9 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
     - Coureur caché en changeant de versant (signalé par Greg le même jour) : `hides`, sans tolérance, dans le plan de vol ; bandeau de chiffres sur téléphone. Vérifié sur des reliefs simulés ; reste à confirmer par Greg sur ses sorties.
     - Fonds Plan IGN HD (`IGNF_PLAN-IGN-HD`, licence ouverte, zooms 6 à 18, blanc hors LiDAR : repli sur le Plan IGN dans `TileCache`) et OpenTopoMap (non préchargé) : demande de Greg du 1er janvier 2027.
 
+  - [ ] v1.10.1 (1er janvier 2027, remarques de Greg après installation de la 1.10.0) : caméra du survol aux changements de versant, Plan HD par défaut ; reste, par Greg, le tag, la mise à jour du Synology et la vérification sur ses sorties
+    - `survol_scene.js` : plan de vol en temps de film (`clockOf` : ralentis `paceAt` et arrêts `stops` compris), deux passes ; `planAt(plan, t, u)` en temps de course, `filmAt(plan, w)` en temps de film.
+
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 
 ## Commandes

@@ -763,4 +763,6 @@ Audit de l'existant et plan module par module, validés avant la phase 1.
   - Nom : montée nommée par le coureur, puis sommet ou col d'OpenStreetMap à 150 m au plus, puis fort, belvédère ou refuge. Altitude d'OpenStreetMap si elle confirme celle de la sortie à 30 m près.
   - Envoyé à Overpass : des carrés de 0,1°, la précision retenue pour la météo ; désactivable (`SUMMITS=0`).
   - Coureur toujours visible (remarque de Greg du 1er janvier 2027) : le plan de vol refuse que le relief passe devant lui, avec 3 m de marge, quitte à redresser la caméra.
+  - Caméra aux changements de versant (remarque de Greg du 1er janvier 2027, v1.10.1) : le coureur ralentit jusqu'à moitié pendant qu'elle change de côté, rotation visée 17°/s au plus ; aucun balayage à l'arrêt, elle s'y tourne vers la suite ; lacets courts non suivis. À valider sur de vraies sorties.
+  - Plan IGN HD par défaut en France (demande de Greg du 1er janvier 2027), sauf autre choix déjà retenu sur l'appareil.
   - Fonds de carte (demande de Greg du 1er janvier 2027, OSM et IGN jugés limités en 3D) : Plan IGN HD et OpenTopoMap. Écartés : sentiers balisés de l'IGN (licence propre, comme le SCAN 25) et OpenHikingMap (serveur bénévole limité, préchargement interdit).

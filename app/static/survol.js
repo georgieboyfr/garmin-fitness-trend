@@ -210,14 +210,14 @@
     let guided = "follow";       // dernière vue de suivi : la vue libre garde son plan de vol
     let zoomOffset = 0;
     let mode = "overview";       // overview (vue d'ensemble), follow (suivi), free (à la main)
-    let base = savedBase() || (inFrance ? "photo" : "topo");
+    let base = savedBase() || (inFrance ? "hd" : "topo");
     let metric = "pace";
     let revealAll = true;        // toute la trace, ou seulement la partie parcourue
     let lastT = null, raf = null;
     const stops = summits.filter((s) => s.stop).map((s) => s.i);
     let showSummits = summits.length > 0;
     let held = null;             // dernier sommet où le survol s'est arrêté
-    let hold = null;             // arrêt en cours : { left, total, side, top }
+    let hold = null;             // arrêt en cours : { left, total, top } ; top nul si reculer cacherait le coureur
     // fond choisi la dernière fois, s'il existe ici
     function savedBase() {
       let b = null;
@@ -243,7 +243,7 @@
     let plan = null, planKey = "", needs = {}, loadedUpTo = -1;
     function flight() {
       const duration = baseDuration / SPEEDS[speedIdx];
-      const key = `${guided}/${speedIdx}/${zoomOffset}`;
+      const key = `${guided}/${speedIdx}/${zoomOffset}/${showSummits}`;
       if (plan && key === planKey) return plan;
       // plus le survol va vite, plus la caméra prend de la hauteur : un écran défile en 4,5 s au moins,
       // le mouvement reste lisible et les tuiles ont le temps d'arriver
@@ -252,21 +252,25 @@
       const screen = clamp(metres / duration * 4.5, 480, 6000);
       const distance = clamp(screen * 1.3 * v.far * 2 ** -zoomOffset, 250, 16000);
       const frac = plan ? tau / plan.duration : 0;
-      plan = scene.planFlight({ track, ground, duration, distance, pitch: v.pitch, shift: panel * 0.6 });
+      const pauses = showSummits ? stops.map((i) => ({ t: i / (n - 1) * duration, hold: scene.holdFor(SPEEDS[speedIdx]) })) : [];
+      plan = scene.planFlight({ track, ground, duration, distance, pitch: v.pitch, shift: panel * 0.6, stops: pauses });
       planKey = key;
       tau = frac * duration;
       needs = {};
       loadedUpTo = -1;
       return plan;
     }
+    // part écoulée de l'arrêt où l'on se trouve : 0 avant, 1 une fois reparti
+    const holdPart = () => hold ? 1 - hold.left / hold.total : held != null && Math.abs(f - held) < 1e-6 ? 1 : 0;
+    const filmNow = () => flight().clock.film(tau, holdPart());
     const overview = scene.planOverview({ track, ground, aspect: size().width / size().height, shift: panel });
     let orbit = 0, orbitLeft = 0;                  // rotation lente de la vue d'ensemble
     let cam = { ...overview };
     let shift = null;                              // écart à résorber : { from, start, duration }
     const wanted = () => {
       if (mode === "overview") return { ...overview, b: overview.b + orbit };
-      const c = scene.planAt(flight(), tau);
-      return hold && hold.side != null ? scene.holdPose(c, 1 - hold.left / hold.total, hold.side, hold.top) : c;
+      const c = scene.filmAt(flight(), filmNow());
+      return hold?.top ? scene.holdPose(c, holdPart(), hold.top) : c;
     };
     function glide(seconds) {
       shift = { from: { ...cam }, left: seconds, total: seconds };
@@ -319,18 +323,18 @@
       if (spread) for (const [z, x, y] of view3d(c, { tileSize: 512, maxzoom: relief.z, floor: true })) keys.push(cache.key("dem", z, x, y));
       return keys;
     }
-    // tuiles de chaque demi-seconde de survol, calculées au fur et à mesure
+    // tuiles de chaque demi-seconde de film (arrêts compris), calculées au fur et à mesure
     function needsAt(k) {
       const key = `${base}/${k}`;
-      return needs[key] ||= keysFor(scene.planAt(flight(), Math.min(k / 2, flight().duration)));
+      return needs[key] ||= keysFor(scene.filmAt(flight(), Math.min(k / 2, flight().clock.total)));
     }
     function preload(seconds) {
-      const from = Math.floor(tau * 2), to = Math.min(Math.ceil(flight().duration * 2), from + seconds * 2);
+      const from = Math.floor(filmNow() * 2), to = Math.min(Math.ceil(flight().clock.total * 2), from + seconds * 2);
       if (loadedUpTo < from || loadedUpTo > to) loadedUpTo = from - 1;
       // deux demi-secondes au plus par image : le calcul reste invisible
       for (let k = 0; k < 2 && loadedUpTo < to; k++) for (const key of needsAt(++loadedUpTo)) cache.load(key);
     }
-    const readyAt = (t) => needsAt(Math.floor(t * 2)).every((key) => cache.settled(key));
+    const readyAt = (w) => needsAt(Math.floor(w * 2)).every((key) => cache.settled(key));
 
     // ouverture : tuiles de la vue d'ensemble et des premières secondes, avant même de créer la
     // carte (sinon elle se redessine à chaque tuile reçue)
@@ -463,8 +467,7 @@
       const s = summits.find((x) => x.i === i), seconds = scene.holdFor(SPEEDS[speedIdx]);
       held = i;
       const top = [track.x[i], track.y[i], track.z[i]];
-      const side = scene.holdSide({ cam: scene.planAt(flight(), tau), top, ground, sides: calm ? [0] : [1, -1, 0] });
-      hold = { left: seconds, total: seconds, side, top };
+      hold = { left: seconds, total: seconds, top: scene.holdClear({ plan: flight(), t: tau, top, ground }) ? top : null };
       field("s-kind").textContent = KINDS[s.kind];
       field("s-name").textContent = s.name || "";
       field("s-alt").textContent = `${fr(s.alt)} m`;
@@ -566,12 +569,13 @@
       const stopAt = stop == null ? Infinity : stop / (n - 1) * p.duration;
       // une tuile du passage suivant manque : ralentir en douceur plutôt que montrer un trou
       if (lite || !PRELOADED.includes(base) || map.areTilesLoaded()) shownAt = performance.now();
-      const ready = readyAt(Math.min(tau + 0.8, p.duration)) && readyAt(tau) && performance.now() - shownAt < 700;
+      const film = filmNow();
+      const ready = readyAt(Math.min(film + 0.8, p.clock.total)) && readyAt(film) && performance.now() - shownAt < 700;
       const goal = mode === "free" || ready ? 1 : 0.1;
       const ending = clamp((p.duration - tau) / 1.5, 0.15, 1);
       const approach = shift && shift.total > 2 ? clamp(0.15 + 0.85 * (1 - shift.left / shift.total), 0, 1) : 1;
       rate += (goal * approach - rate) * (1 - Math.exp(-dt / 0.45));
-      tau = Math.min(p.duration, stopAt, tau + dt * rate * ending * scene.brake(stopAt - tau));
+      tau = Math.min(p.duration, stopAt, tau + dt * rate * ending * scene.brake(stopAt - tau) * scene.paceAt(p, tau));
       f = tau / p.duration * (n - 1);
       if (stop != null && tau >= stopAt - 1e-9) { f = stop; startHold(stop); return; }
       if (tau >= p.duration - 0.01) finish();
@@ -799,8 +803,9 @@
       else if (b.dataset.act === "summits") {
         showSummits = !showSummits;
         b.setAttribute("aria-pressed", String(showSummits));
-        if (!showSummits) endHold();
+        endHold();
         updateLabels();
+        if (mode === "follow") follow(0.9);         // autre plan de vol, sans à-coup
         map.triggerRepaint();
       }
       else if (b.dataset.act === "speed") {

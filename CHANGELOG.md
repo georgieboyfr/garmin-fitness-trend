@@ -4,6 +4,17 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.10.1] - 2027-01-01
+
+Base inchangée (version 25).
+
+### Modifié
+- Survol 3D : Plan IGN HD par défaut en France. Un autre fond déjà choisi sur l'appareil reste retenu.
+
+### Corrigé
+- Survol 3D, changement de versant (avec ou sans sommet) : la caméra tournait trop tard et filmait le coureur de côté ou de face. Il ralentit maintenant pendant qu'elle change de côté, et la vue de derrière l'emporte plus souvent sur la vue depuis l'aval. Dans les lacets courts, elle garde l'axe de la descente.
+- Survol 3D, arrêt à un sommet : la caméra pivotait toujours du même côté puis revenait avant de repartir. L'arrêt fait partie du plan de vol : elle s'y tourne directement vers la suite.
+
 ## [1.10.0] - 2027-01-01
 
 Migration de base : version 25 (une version plus ancienne ne peut plus lire la base, sauf à restaurer une sauvegarde).
