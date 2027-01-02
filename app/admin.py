@@ -24,6 +24,7 @@ from . import (
     elevation_job,
     garmin_names,
     metrics_job,
+    photo_library,
     photos,
     settings,
     strava,
@@ -634,7 +635,8 @@ def strava_status(request: Request):
         return {"counts": {**dict(counts), "waiting_next_export": waiting},
                 "unmatched_runs": [dict(r) for r in unmatched],
                 "imports": [dict(r) for r in imports],
-                "photos": {**photos.status(conn), "progress": request.app.state.photos.progress}}
+                "photos": {**photos.status(conn), "progress": request.app.state.photos.progress,
+                           "library": photo_library.status(request.app.state.photo_library, conn)}}
     finally:
         conn.close()
 

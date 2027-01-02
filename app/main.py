@@ -14,6 +14,7 @@ from . import (
     db,
     forecast,
     garmin_names,
+    photo_library,
     photos,
     processing,
     summits,
@@ -76,12 +77,13 @@ def create_app(config: Config | None = None, garmin_class=None, sync_options=Non
         )
         app.state.backup = backup.BackupJob(cfg)
         app.state.photos = photos.PhotoJob(cfg)
+        app.state.photo_library = photo_library.LibraryJob(cfg)
         app.state.renamer = garmin_names.Renamer(cfg, app.state.garmin_account,
                                                  **({"sleep": sync_options["sleep"]} if sync_options else {}))
         scheduler = DailyScheduler(cfg, app.state.garmin_sync, app.state.garmin_account,
                                    backup=app.state.backup, weather=weather.WeatherJob(cfg),
                                    forecast=forecast.ForecastJob(cfg), summits=summits.SummitJob(cfg),
-                                   photos=app.state.photos)
+                                   photos=app.state.photos, library=app.state.photo_library)
         if start_scheduler:
             scheduler.start()
         if not app.state.auth.enabled:

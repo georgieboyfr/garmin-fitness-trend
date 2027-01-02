@@ -758,6 +758,13 @@ details.tracked-add > summary { cursor: pointer; font-weight: 600; margin: 12px 
 .fly-photos svg { vertical-align: -2px; }
 .fly.is-ready .fly-shot { opacity: 0; }
 .fly.is-ready.is-photo .fly-shot { opacity: 1; transform: none; }
+#photos-place { margin-top: 8px; }
+.photo-placer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); font-size: 14px; }
+.is-placing .photo-icon, .is-placing .photo-icon * { pointer-events: none !important; }
+.is-placing .photo-icon { opacity: 0.6; }
+.photo-placer[hidden] { display: none; }
+.photo-placer img { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; cursor: zoom-in; }
+.photo-placer span { flex: 1 1 100px; }
 .photo-view { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgba(8, 10, 13, 0.94); color: #f1f3f5; overflow: hidden; }
 .photo-view[open] { display: grid; grid-template-rows: 1fr auto; justify-items: center; }
 .photo-view figure { margin: 0; width: 100%; min-height: 0; display: grid; grid-template-rows: 1fr auto; place-items: center; touch-action: pan-y; }

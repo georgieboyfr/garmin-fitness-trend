@@ -27,6 +27,8 @@ class Config:
     ntfy_token: str = field(default="", repr=False)
     # dossier des sauvegardes, à monter sur un autre volume (backup.py) ; None : data/backups
     backup_dir: Path | None = None
+    # photothèque d'origine, montée en lecture seule (photo_library.py) ; None : non utilisée
+    photo_library: Path | None = None
     # météo des sorties (weather.py) : position arrondie et jour envoyés à Open-Meteo
     weather: bool = True
     # noms des sommets du survol 3D (summits.py) : carrés de 0,1° demandés à OpenStreetMap (Overpass)
@@ -110,6 +112,7 @@ def load_config(env=None) -> Config:
         ntfy_url=(env.get("NTFY_URL") or "").strip(),
         ntfy_token=(env.get("NTFY_TOKEN") or "").strip(),
         backup_dir=Path(raw) if (raw := (env.get("BACKUP_DIR") or "").strip()) else None,
+        photo_library=Path(raw) if (raw := (env.get("PHOTO_LIBRARY") or "").strip()) else None,
         summits=(env.get("SUMMITS") or "1").strip().lower() not in ("0", "non", "no", "off", "false"),
         weather=(env.get("WEATHER") or "1").strip().lower() not in ("0", "non", "no", "off", "false"),
     )

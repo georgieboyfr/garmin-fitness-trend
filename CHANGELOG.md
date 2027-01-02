@@ -4,6 +4,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.13.0] - 2027-01-02
+
+Base en version 27 (photos retrouvées), mise à jour automatique au démarrage. À régler pour en profiter : le dossier de la photothèque dans `docker-compose.yml`, et `PHOTO_LIBRARY` dans le `.env` (README).
+
+### Ajouté
+- Photos Strava placées toutes seules sur la trace : l'archive ne garde ni leur heure ni leur position, elles sont retrouvées dans la photothèque d'origine (Synology Photos par exemple), montée en lecture seule. La date de chaque image est lue une fois ; seules celles prises autour d'une sortie à placer sont ouvertes et comparées. JPEG, HEIC, PNG et WebP.
+- Placement rapide des autres : « Placer sur la carte », toucher la trace, photo suivante. Si la trace passe plusieurs fois au même endroit, le passage est demandé.
+- Admin : lien direct vers la demande d'archive Strava.
+
 ## [1.12.0] - 2027-01-02
 
 Base en version 26 (photos, sorties renommées), mise à jour automatique au démarrage.

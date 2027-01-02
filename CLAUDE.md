@@ -165,6 +165,9 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
 
   - [ ] v1.11.1 (1er janvier 2027, demande de Greg, qui juge la 1.11.0 « parfaite ») : D+ cumulé dans le bandeau du survol (`flyover.running_gain`), vitesse 2× par défaut ; reste, par Greg, le tag et la mise à jour du Synology
 
+  - [ ] v1.13.0 (2 janvier 2027, demande de Greg : l'archive Strava ne garde ni heure ni position, vérifié sur sa vraie archive ; ses originaux sont dans Synology Photos) : codée et testée avec une photothèque fabriquée ; reste, par Greg, le tag, le montage du dossier, la mise à jour du Synology et la vérification des photos reconnues
+    - `app/photo_library.py` (`LibraryJob` : index par lots dans `data/photo_library.db`, à part pour ne pas vider `app/cache.py` à chaque lot ; `signature`, `best_match`) ; placement au doigt dans `photos.js` ; migration 27.
+
   - [ ] v1.12.0 (2 janvier 2027, demande de Greg : photos de l'archive Strava, cachées par défaut puis sur le tracé, et sorties Garmin renommées avec les noms Strava) : codée et testée avec une archive fabriquée et un faux compte Garmin ; reste, par Greg, le tag, la mise à jour du Synology, la vérification avec sa vraie archive (photos trouvées, position ou heure encore présentes) et un premier renommage sur une seule sortie
     - `app/photos.py` (extraction par lots `PhotoJob`, `place`), `app/garmin_names.py` (`Renamer`), `app/static/photos.js` (galerie, carte 2D, visionneuse, `window.GFTPhotos` pour le survol) ; migration 26.
 
