@@ -133,6 +133,7 @@
     {% if d.photos %}<button type="button" class="btn-ghost map-photos" id="map-photos" aria-pressed="false">Photos</button>{% endif %}
   </div>
   <div id="map" class="map" role="img" aria-label="Tracé de la sortie sur une carte"></div>
+  {% if d.photos %}<div class="photo-placer" id="photo-placer" hidden></div>{% endif %}
   <div id="fly" class="fly" hidden aria-label="Survol 3D de la sortie"></div>
 </section>
 {% endif %}
@@ -142,6 +143,7 @@
   <div class="photos-head"><h2>Photos ({{ d.photos }})</h2>
     <button type="button" class="btn-ghost" id="photos-open" aria-expanded="false" aria-controls="photos-strip">Afficher</button></div>
   <p class="muted small" id="photos-status" role="status" hidden></p>
+  <button type="button" class="btn-ghost" id="photos-place" hidden>Placer sur la carte</button>
   <div class="photos-strip" id="photos-strip" hidden></div>
 </section>
 {% endif %}

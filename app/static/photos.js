@@ -13,7 +13,8 @@
   const fr = (v, d = 1) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
   const src = (p, small) => `/photos/${p.id}.jpg${small ? "?small=1" : ""}`;
   const listeners = [];
-  let list = [], pending = null, layer = null;
+  const placeBtn = document.getElementById("photos-place"), placer = document.getElementById("photo-placer");
+  let list = [], pending = null, layer = null, placing = null;
 
   async function fetchList() {
     const r = await fetch(`/sorties/${D.id}/photos`);
@@ -60,9 +61,9 @@
     }));
     const missing = list.length - placed().length;
     status.textContent = !missing || !totalKm ? ""
-      : `${missing === list.length ? "Aucune photo n'a" : missing > 1 ? `${missing} photos n'ont pas` : "1 photo n'a pas"} de position connue : `
-        + (missing > 1 ? "ouvre-les pour les placer sur le tracé." : "ouvre-la pour la placer sur le tracé.");
+      : `${missing === list.length ? "Aucune photo n'a" : missing > 1 ? `${missing} photos n'ont pas` : "1 photo n'a pas"} de position connue.`;
     status.hidden = !status.textContent;
+    placeBtn.hidden = !missing || !window.__map || !!placing;
   }
   async function toggle(open) {
     if (open) {
@@ -71,7 +72,7 @@
         status.textContent = e.message; status.hidden = false;
         return;
       } finally { openBtn.disabled = false; }
-    } else status.hidden = true;
+    } else { status.hidden = true; placeBtn.hidden = true; }
     strip.hidden = !open;
     openBtn.setAttribute("aria-expanded", String(open));
     openBtn.textContent = open ? "Masquer" : "Afficher";
@@ -97,6 +98,64 @@
     } catch (e) { status.textContent = e.message; status.hidden = false; }
     mapBtn.disabled = false;
     drawMap();
+  });
+
+  // ---------- placement rapide : toucher la trace, photo suivante ----------
+  const NEAR_PX = 45, SAME_PX = 14, LAP_KM = 0.3;
+  const track = D.profiles.track, kms = D.profiles.km;
+  const queue = () => list.filter((p) => !p.placed && !placing?.skipped.has(p.id));
+
+  // passages de la trace sous le doigt : plusieurs sur un aller-retour ou une boucle reprise
+  function passages(point) {
+    const d = track.map((ll) => window.__map.latLngToContainerPoint(ll).distanceTo(point));
+    const best = Math.min(...d);
+    if (best > NEAR_PX) return [];
+    const out = [];
+    d.forEach((v, i) => {
+      if (v > best + SAME_PX) return;
+      const last = out[out.length - 1];
+      if (last && kms[i] - last.end <= LAP_KM) { last.end = kms[i]; if (v < last.d) Object.assign(last, { km: kms[i], d: v }); }
+      else out.push({ km: kms[i], end: kms[i], d: v });
+    });
+    return out;
+  }
+  function drawPlacer(text, choices = []) {
+    const p = queue()[0];
+    if (!p) return stopPlacing();
+    const img = document.createElement("img"), label = document.createElement("span");
+    const button = (name, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn-ghost"; b.textContent = name; b.onclick = fn; return b; };
+    img.src = src(p, true); img.alt = "Photo à placer";
+    img.onclick = () => show(list.indexOf(p));
+    label.textContent = text || `Touche la trace là où la photo a été prise (${queue().length} à placer).`;
+    placer.replaceChildren(img, label, ...choices.map((c) => button(`km ${fr(c.km)}`, () => putAt(p, c.km))),
+      button("Passer", () => { placing.skipped.add(p.id); drawPlacer(); }), button("Terminer", stopPlacing));
+  }
+  async function putAt(p, km) {
+    try { await store(p.id, km); } catch (e) { return drawPlacer("Échec, réessaie."); }
+    drawPlacer();
+  }
+  function onMap(e) {
+    const found = passages(e.containerPoint);
+    if (!found.length) drawPlacer("Touche plus près de la trace.");
+    else if (found.length === 1) putAt(queue()[0], found[0].km);
+    else drawPlacer("La trace passe ici plusieurs fois. À quel passage ?", found);
+  }
+  function stopPlacing() {
+    window.__map.off("click", onMap);
+    placing = null;
+    placer.hidden = true;
+    if (!strip.hidden) renderStrip();
+  }
+  placeBtn.addEventListener("click", () => {
+    document.querySelector('[data-map-mode="2d"]').click();
+    placing = { skipped: new Set() };
+    mapBtn?.setAttribute("aria-pressed", "true");
+    drawMap();
+    placer.hidden = false;
+    placeBtn.hidden = true;
+    window.__map.on("click", onMap);
+    drawPlacer();
+    document.getElementById("map").scrollIntoView({ block: "center", behavior: "smooth" });
   });
 
   // ---------- visionneuse ----------
@@ -158,20 +217,22 @@
     q("label span").textContent = `km ${fr(p.km ?? 0, 2)}`;
     if (!dialog.open) dialog.showModal();
   }
-  async function save(km) {
-    const id = list[at].id;
-    try {
-      const r = await fetch(`/admin/api/photos/${id}/position`, {
-        method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "admin-ui" },
-        body: JSON.stringify({ km }),
-      });
-      if (!r.ok) throw new Error();
-      await fetchList();
-    } catch (e) { q("figcaption").textContent = "Échec, réessaie."; return; }
-    show(list.findIndex((p) => p.id === id));
+  async function store(id, km) {
+    const r = await fetch(`/admin/api/photos/${id}/position`, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "admin-ui" },
+      body: JSON.stringify({ km }),
+    });
+    if (!r.ok) throw new Error();
+    await fetchList();
     if (!strip.hidden) renderStrip();
     drawMap();
     for (const fn of listeners) fn();
+  }
+  async function save(km) {
+    const id = list[at].id;
+    try { await store(id, km); } catch (e) { q("figcaption").textContent = "Échec, réessaie."; return; }
+    show(list.findIndex((p) => p.id === id));
+    if (placing) drawPlacer();
   }
 
   window.GFTPhotos = { load, groups, pin, src, placed, onChange: (fn) => listeners.push(fn) };

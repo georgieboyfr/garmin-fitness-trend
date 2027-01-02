@@ -687,6 +687,16 @@ function renderPhotos(p) {
   } else if (p.last && !p.progress) parts.push("Aucune photo dans la dernière archive.");
   if (p.last?.skipped) parts.push(`${p.last.skipped} vidéo(s) ou fichier(s) illisible(s) ignorés.`);
   if (p.last?.error) parts.push(p.last.error);
+  const lib = p.library;
+  if (lib.enabled && p.photos) {
+    if (lib.error) parts.push(`${lib.error}. Vérifie le dossier et les droits de lecture (README).`);
+    else if (!lib.total) parts.push("Photothèque : aucune image trouvée, ou première lecture en attente.");
+    else {
+      parts.push(`Photothèque : ${lib.matched} photo(s) reconnue(s), ${lib.unknown} sans place`
+        + (lib.left ? ` pour l'instant (${lib.total - lib.left} images lues sur ${lib.total}).` : "."));
+      if (lib.denied) parts.push(`${lib.denied} dossier(s) refusé(s) par les droits d'accès.`);
+    }
+  }
   $("strava-photos").textContent = parts.join(" ");
   $("strava-photos").hidden = !parts.length;
 }
@@ -699,7 +709,7 @@ async function refreshStrava() {
     renderStrava(st);
     renderPhotos(st.photos);
     refreshNames();
-    if (st.photos.progress) photoTimer = setTimeout(refreshStrava, 10000);
+    if (st.photos.progress || st.photos.library.left) photoTimer = setTimeout(refreshStrava, 10000);
   } catch (err) { /* session gérée ailleurs */ }
 }
 

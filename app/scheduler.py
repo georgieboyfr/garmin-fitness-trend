@@ -65,7 +65,7 @@ def is_due(now_local: datetime, cfg: dict, last_auto_day: str | None) -> bool:
 
 class DailyScheduler:
     def __init__(self, config, sync, account, interval_s=60, backup=None, weather=None, forecast=None,
-                 summits=None, photos=None):
+                 summits=None, photos=None, library=None):
         self.config = config
         self.sync = sync
         self.account = account
@@ -75,6 +75,7 @@ class DailyScheduler:
         self.forecast = forecast
         self.summits = summits
         self.photos = photos
+        self.library = library
         self._stop = threading.Event()
         self._thread = None
 
@@ -244,12 +245,16 @@ class DailyScheduler:
             conn.close()
 
     def fill_photos(self) -> int:
-        """Un lot de photos de l'archive Strava ; jamais pendant une synchro."""
+        """Un lot de photos de l'archive Strava, puis de la photothèque ; jamais pendant une synchro."""
         if self.photos is None or self.sync.running:
             return 0
         conn = db.connect(self.config.db_path)
         try:
-            return self.photos.run(conn)
+            added = self.photos.run(conn)
+            # l'archive d'abord : sans ses photos, rien à chercher
+            if self.library is not None and self.photos.progress is None:
+                self.library.run(conn)
+            return added
         finally:
             conn.close()
 
