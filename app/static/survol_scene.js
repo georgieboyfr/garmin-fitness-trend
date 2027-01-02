@@ -609,9 +609,51 @@ export function reliefSampler({ levels, frame, exaggeration }) {
 }
 
 // ---------- tracé ----------
+const TILE_UNITS = 8192;                     // côté d'une tuile dans les repères internes de MapLibre
+/**
+ * Pose la trace sur le relief réellement dessiné. Selon la distance et le chargement, MapLibre affiche par
+ * endroits des tuiles plus grossières que celles du plan de vol : une crête y est plus basse de dizaines
+ * de mètres et la trace flotterait. Renvoie une fonction (terrain) => altitudes, ou null si rien n'a changé.
+ * Chaque point est interpolé dans le triangle du maillage qui le porte ; sans tuile, altitude d'origine.
+ */
+export function draper({ frame, track }) {
+  const n = track.x.length, mx = new Float64Array(n), my = new Float64Array(n), z = Float64Array.from(track.z);
+  for (let i = 0; i < n; i++) [mx[i], my[i]] = frame.toMerc(track.x[i], track.y[i]);
+  let last = null;
+  return (terrain) => {
+    const manager = terrain.tileManager, mesh = terrain.meshSize, tiles = new Map(), zooms = new Set();
+    let sign = `${mesh}`;
+    for (const { tileID } of manager.getRenderableTiles()) {
+      const source = manager.getSourceTile(tileID, true), c = tileID.canonical;
+      if (!source?.dem) continue;
+      tiles.set(`${c.z}/${c.x}/${c.y}`, tileID); zooms.add(c.z);
+      sign += `|${c.z}/${c.x}/${c.y}<${source.tileID.key}`;
+    }
+    if (sign === last) return null;
+    last = sign;
+    const levels = [...zooms].sort((a, b) => b - a), step = TILE_UNITS / mesh;
+    for (let i = 0; i < n; i++) {
+      z[i] = track.z[i];
+      for (const level of levels) {
+        const u = mx[i] * 2 ** level, v = my[i] * 2 ** level, tx = Math.floor(u), ty = Math.floor(v);
+        const id = tiles.get(`${level}/${tx}/${ty}`);
+        if (!id) continue;
+        const a = (u - tx) * mesh, b = (v - ty) * mesh, ci = Math.min(mesh - 1, Math.floor(a)), cj = Math.min(mesh - 1, Math.floor(b));
+        const at = (p, q) => terrain.getElevation(id, Math.min(p * step, TILE_UNITS - 1e-6), Math.min(q * step, TILE_UNITS - 1e-6));
+        const fa = a - ci, fb = b - cj, h00 = at(ci, cj), h11 = at(ci + 1, cj + 1);
+        // diagonale de la maille : du coin nord-ouest au coin sud-est
+        z[i] = fb >= fa ? h00 * (1 - fb) + at(ci, cj + 1) * (fb - fa) + h11 * fa
+          : h00 * (1 - fa) + at(ci + 1, cj) * (fa - fb) + h11 * fb;
+        break;
+      }
+    }
+    return z;
+  };
+}
+
 const LIFT = `
 uniform mat4 uM; uniform vec3 uEye; uniform vec2 uHalf; uniform float uRef;
-vec4 project(vec3 p) { p.z += 3.0 + 0.004 * distance(p, uEye); return uM * vec4(p, 1.0); }
+vec4 project(vec3 p) { p.z += 1.5 + 0.002 * distance(p, uEye); return uM * vec4(p, 1.0); }
 float persp(vec3 p) { return clamp(uRef / distance(p, uEye), 0.45, 1.5); }`;
 const LINE_VS = `#version 300 es
 precision highp float;${LIFT}
@@ -678,11 +720,12 @@ void main() {
 /**
  * Calque MapLibre : trace et coureur dessinés ensemble, à partir de la même position fractionnaire
  * state.f, à chaque image. La ligne s'arrête donc exactement sous le rond.
- * state : { f, head, tail, ref, cam } ; dots : [{ i, color, r, core }] (départ, arrivée, km).
+ * state : { f, head, tail, ref, eye, drape } ; drape() : altitudes à l'écran si elles ont changé, sinon null ;
+ * dots : [{ i, color, r, core }] (départ, arrivée, km).
  */
 export function trackLayer({ frame, track, state, dots }) {
   const n = track.x.length;
-  let gl, line, dot, vao, colorBuf, emptyVao, colors = null;
+  let gl, line, dot, vao, posBuf, pos, colorBuf, emptyVao, colors = null, height = track.z;
   const program = (vs, fs) => {
     const p = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
@@ -712,15 +755,17 @@ export function trackLayer({ frame, track, state, dots }) {
       line = program(LINE_VS, LINE_FS); dot = program(DOT_VS, DOT_FS);
       // sommets doublés (deux bords), extrémités répétées : précédent, courant et suivant se
       // lisent dans le même tampon, décalé d'un point
-      const pos = new Float32Array((n + 2) * 6), side = new Float32Array(n * 4);
+      pos = new Float32Array((n + 2) * 6);
+      const side = new Float32Array(n * 4);
       for (let i = 0; i < n + 2; i++) {
         const k = clamp(i - 1, 0, n - 1);
-        for (const o of [0, 3]) pos.set([track.x[k], track.y[k], track.z[k]], i * 6 + o);
+        for (const o of [0, 3]) pos.set([track.x[k], track.y[k], height[k]], i * 6 + o);
       }
       for (let i = 0; i < n; i++) side.set([-1, i, 1, i], i * 4);
       vao = gl.createVertexArray(); emptyVao = gl.createVertexArray(); colorBuf = gl.createBuffer();
       gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+      posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
       for (let k = 0; k < 3; k++) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, 12, k * 24); }
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, side, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, 8, 0);
@@ -730,6 +775,12 @@ export function trackLayer({ frame, track, state, dots }) {
       if (colors) upload();
     },
     render(_, args) {
+      const drawn = state.drape?.();
+      if (drawn) {
+        height = drawn;
+        for (let i = 0; i < n + 2; i++) pos[i * 6 + 2] = pos[i * 6 + 5] = height[clamp(i - 1, 0, n - 1)];
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pos); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      }
       // matrice ramenée au repère local en double précision, sinon la trace tremble
       const m = args.defaultProjectionData.mainMatrix, k = 1 / frame.scale, M = new Float32Array(16);
       for (let r = 0; r < 4; r++) {
@@ -766,7 +817,7 @@ export function trackLayer({ frame, track, state, dots }) {
       common(dot);
       gl.bindVertexArray(emptyVao);
       const disc = (f, color, r, core, pulse) => {
-        gl.uniform3f(dot.u.uPos, sample(track.x, f), sample(track.y, f), sample(track.z, f));
+        gl.uniform3f(dot.u.uPos, sample(track.x, f), sample(track.y, f), sample(height, f));
         gl.uniform3fv(dot.u.uColor, color);
         gl.uniform1f(dot.u.uRadius, r * ratio); gl.uniform1f(dot.u.uCore, core); gl.uniform1f(dot.u.uPulse, pulse);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

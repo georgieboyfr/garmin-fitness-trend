@@ -766,6 +766,7 @@ Audit de l'existant et plan module par module, validés avant la phase 1.
   - Coureur toujours visible (remarque de Greg du 1er janvier 2027) : le plan de vol refuse que le relief passe devant lui, avec 3 m de marge, quitte à redresser la caméra.
   - Caméra aux changements de versant (remarque de Greg du 1er janvier 2027, v1.10.1) : le coureur ralentit jusqu'à moitié pendant qu'elle change de côté, rotation visée 17°/s au plus ; aucun balayage à l'arrêt, elle s'y tourne vers la suite ; lacets courts non suivis. À valider sur de vraies sorties.
   - Couleur par défaut du survol (demande de Greg du 1er janvier 2027, v1.11.0) : pente si la sortie est classée trail (D+ par km) ou de type trail ou randonnée chez Garmin, allure sinon.
+  - Trace collée au relief (remarque de Greg du 2 janvier 2027, v1.11.2) : hauteur lue dans le relief affiché, pas dans le plus fin ; elle peut donc bouger un peu quand une tuile plus précise arrive, en même temps que le sol.
   - D+ dans le bandeau (demande de Greg du 1er janvier 2027, v1.11.1) : cumulé au fil du survol, montées d'au moins 3 m, mis à l'échelle du D+ retenu pour la sortie.
   - Vitesse 2× par défaut (demande de Greg du 1er janvier 2027, v1.11.1 : 1× un peu lent).
   - Relief fin (demande de Greg du 1er janvier 2027, v1.11.0) : MNT LiDAR HD, puis RGE ALTI, puis Terrarium pour les trous ; zoom 14 à moins de 700 m de la trace (13 si le parcours dépasse 45 tuiles), zoom 12 au-delà, Terrarium au loin. Zoom 15 écarté : quatre fois plus lourd. À valider sur le téléphone de Greg.

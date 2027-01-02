@@ -165,6 +165,8 @@ Le cahier des charges est [`Stats running — idées pertinentes.md`](Stats%20ru
 
   - [ ] v1.11.1 (1er janvier 2027, demande de Greg, qui juge la 1.11.0 « parfaite ») : D+ cumulé dans le bandeau du survol (`flyover.running_gain`), vitesse 2× par défaut ; reste, par Greg, le tag et la mise à jour du Synology
 
+  - [ ] v1.11.2 (2 janvier 2027, remarque de Greg : trace décollée du relief au Grand Ferrand) : `draper` dans `survol_scene.js` pose la trace sur les tuiles et le maillage réellement dessinés ; `track.z` reste la référence de la caméra ; reste, par Greg, le tag, la mise à jour du Synology et la vérification
+
   Les autres idées notées (section 7 du brief : sortie moyenne, zones de forme en % de la fitness, progression d'une saison à l'autre, alertes intelligentes, rapport hebdomadaire, autres sources de FIT, replay fantôme, assistant SQL en langage naturel) restent en réserve.
 
 ## Commandes

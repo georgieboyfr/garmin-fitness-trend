@@ -414,7 +414,7 @@
     map.setVerticalFieldOfView(scene.FOV);
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: false }), "top-right");
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
-    host.__fly = { map, cache, seek, n, get cam() { return cam; }, get plan() { return plan; },
+    host.__fly = { map, cache, seek, n, track, get cam() { return cam; }, get plan() { return plan; },
                    get hold() { return hold ? 1 - hold.left / hold.total : 0; } };     // diagnostic
 
     // serveur topo injoignable : retour à un fond sûr plutôt qu'un sol vide
@@ -500,13 +500,16 @@
       if (linger) cardTimer = setTimeout(hide, CARD_MS); else hide();
       updateLabels();
     }
+    const drape = scene.draper({ frame, track });
     const layer = scene.trackLayer({ frame, track, dots, state: {
       get f() { return f; },
       head: () => revealAll ? n - 1 : f,
       tail: () => revealAll ? 0 : 0.6 * (n - 1) / flight().duration,
       ref: () => mode === "follow" ? cam.d : cam.d * 0.9,
       eye: () => scene.eyeOf(cam),
+      drape: () => map.terrain ? drape(map.terrain) : null,
     } });
+    map.on("move", () => { if (mode === "free") readCamera(); });       // largeur et marge de la trace suivent la vue
 
     const fmtMetric = { pace: paceLabel, hr: (v) => `${Math.round(v)}`, grade: (v) => `${v > 0 ? "+" : ""}${Math.round(v)} %`,
                         alt: (v) => `${fr(v)} m` };

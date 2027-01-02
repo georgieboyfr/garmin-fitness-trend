@@ -4,6 +4,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.11.2] - 2027-01-02
+
+Base inchangée (version 25).
+
+### Corrigé
+- Survol 3D : la trace suit le relief affiché. Là où la carte dessine un relief plus grossier (au loin, ou pendant le chargement), elle flottait au-dessus des crêtes ou s'enfonçait dans la pente.
+- Vue libre : largeur de la trace et marge au-dessus du sol calculées depuis la position réelle de la caméra.
+
 ## [1.11.1] - 2027-01-01
 
 Base inchangée (version 25).
