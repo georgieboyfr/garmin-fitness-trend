@@ -678,9 +678,101 @@ function renderStrava(st) {
   }));
 }
 
-async function refreshStrava() {
-  try { renderStrava(await api("/strava")); } catch (err) { /* session gérée ailleurs */ }
+function renderPhotos(p) {
+  const parts = [];
+  if (p.progress) parts.push(`Photos en cours d'extraction : ${p.progress.done} sur ${p.progress.total}.`);
+  if (p.photos) {
+    parts.push(`${p.photos} photo(s) reprises, sur ${p.activities} sortie(s).`);
+    parts.push(`${p.with_position} avec leur position, ${p.with_time} avec leur heure ; les autres se placent à la main.`);
+  } else if (p.last && !p.progress) parts.push("Aucune photo dans la dernière archive.");
+  if (p.last?.skipped) parts.push(`${p.last.skipped} vidéo(s) ou fichier(s) illisible(s) ignorés.`);
+  if (p.last?.error) parts.push(p.last.error);
+  $("strava-photos").textContent = parts.join(" ");
+  $("strava-photos").hidden = !parts.length;
 }
+
+let photoTimer = null;
+async function refreshStrava() {
+  clearTimeout(photoTimer);
+  try {
+    const st = await api("/strava");
+    renderStrava(st);
+    renderPhotos(st.photos);
+    refreshNames();
+    if (st.photos.progress) photoTimer = setTimeout(refreshStrava, 10000);
+  } catch (err) { /* session gérée ailleurs */ }
+}
+
+// ---------- noms dans Garmin ----------
+
+let namesTimer = null, namesSeen = "";
+const namesChecked = () => [...document.querySelectorAll("#names-rows input:checked")].map((x) => Number(x.value));
+
+function namesButton() {
+  const n = namesChecked().length;
+  $("names-go").textContent = `Renommer ${n} sortie${n > 1 ? "s" : ""} dans Garmin`;
+  $("names-go").disabled = !n;
+}
+
+function renderNames(st) {
+  const n = st.rows.length, task = st.task, running = !!task?.running;
+  $("names-pill").textContent = running ? "En cours" : n ? `${n} à renommer` : "À jour";
+  $("names-pill").className = "pill " + (running || n ? "off" : "ok");
+  const key = st.rows.map((r) => r.id).join();
+  if (key !== namesSeen) {              // les cases décochées restent décochées entre deux rafraîchissements
+    const off = new Set([...document.querySelectorAll("#names-rows input:not(:checked)")].map((x) => Number(x.value)));
+    namesSeen = key;
+    $("names-rows").replaceChildren(...st.rows.map((r) => {
+      const tr = document.createElement("tr"), td = document.createElement("td"), box = document.createElement("input");
+      box.type = "checkbox"; box.value = r.id; box.checked = !off.has(r.id);
+      box.setAttribute("aria-label", `Renommer en ${r.new}`);
+      td.append(box); tr.append(td);
+      return cells(tr, [r.start.slice(0, 10).split("-").reverse().join("/"), r.old || "—", r.new]);
+    }));
+  }
+  $("names-summary").textContent = `Voir les ${n} sorties`;
+  $("names-box").hidden = !n || running;
+  $("names-go").hidden = !n || running;
+  $("names-stop").hidden = !running;
+  $("names-restore").hidden = !st.renamed || running;
+  $("names-restore").textContent = `Remettre les anciens noms (${st.renamed})`;
+  namesButton();
+  $("names-status").hidden = !task;
+  if (task) {
+    const verb = task.mode === "rename" ? "renommée(s)" : "remise(s) à l'ancien nom";
+    $("names-status").textContent = `${task.done} sur ${task.total} ${verb}`
+      + (task.failed ? `, ${task.failed} échec(s)` : "") + (running ? "…" : ".");
+  }
+  showError("names-error", task?.error ? new Error(task.error) : null);
+  clearTimeout(namesTimer);
+  if (running) namesTimer = setTimeout(refreshNames, 2000);
+}
+
+async function refreshNames() {
+  try { renderNames(await api("/garmin-names")); } catch (err) { /* session gérée ailleurs */ }
+}
+
+function startNames(button, body, question) {
+  if (!confirm(question)) return;
+  busy(button, async () => {
+    try { renderNames(await api("/garmin-names", body)); } catch (err) { showError("names-error", err); }
+  });
+}
+
+$("names-rows").addEventListener("change", namesButton);
+$("names-all").addEventListener("change", (e) => {
+  for (const x of document.querySelectorAll("#names-rows input")) x.checked = e.target.checked;
+  namesButton();
+});
+$("names-go").addEventListener("click", () => {
+  const ids = namesChecked();
+  startNames($("names-go"), { mode: "rename", ids }, `Renommer ${ids.length} sortie(s) dans ton compte Garmin Connect ?`);
+});
+$("names-restore").addEventListener("click", () => startNames($("names-restore"), { mode: "restore" },
+  "Remettre les anciens noms dans ton compte Garmin Connect ?"));
+$("names-stop").addEventListener("click", () => busy($("names-stop"), async () => {
+  try { renderNames(await api("/garmin-names/stop", {})); } catch (err) { showError("names-error", err); }
+}));
 
 $("strava-form").addEventListener("submit", (e) => {
   e.preventDefault();

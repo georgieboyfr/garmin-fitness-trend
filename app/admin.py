@@ -22,7 +22,9 @@ from . import (
     courses,
     db,
     elevation_job,
+    garmin_names,
     metrics_job,
+    photos,
     settings,
     strava,
     sync_health,
@@ -631,7 +633,8 @@ def strava_status(request: Request):
             " FROM strava_imports ORDER BY id DESC LIMIT 10").fetchall()
         return {"counts": {**dict(counts), "waiting_next_export": waiting},
                 "unmatched_runs": [dict(r) for r in unmatched],
-                "imports": [dict(r) for r in imports]}
+                "imports": [dict(r) for r in imports],
+                "photos": {**photos.status(conn), "progress": request.app.state.photos.progress}}
     finally:
         conn.close()
 
@@ -671,6 +674,63 @@ async def strava_upload(request: Request, name: str):
         # lecture des traces importées et calcul de leur D+, en tâche de fond
         _start_background(request, kind="strava", local_only=True)
     return {"file": target.name, **result}
+
+
+# ---------- photos ----------
+
+class PhotoPosition(BaseModel):
+    km: float | None = None
+
+
+@protected.post("/photos/{photo_id}/position")
+def photo_position(photo_id: int, body: PhotoPosition, request: Request):
+    """Place une photo à la main sur le tracé ; sans km, retour à la place automatique."""
+    if body.km is not None and not 0 <= body.km < 1000:
+        raise HTTPException(400, "Distance invalide")
+    conn = db.connect(request.app.state.config.db_path)
+    try:
+        if not photos.set_position(conn, photo_id, body.km):
+            raise HTTPException(404, "Photo inconnue")
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
+# ---------- noms dans Garmin ----------
+
+class NameChoice(BaseModel):
+    mode: str = "rename"
+    ids: list[int] | None = None
+
+
+@protected.get("/garmin-names")
+def garmin_names_status(request: Request):
+    conn = db.connect(request.app.state.config.db_path)
+    try:
+        return {"rows": garmin_names.candidates(conn), "renamed": len(garmin_names.renamed(conn)),
+                "task": request.app.state.renamer.state}
+    finally:
+        conn.close()
+
+
+@protected.post("/garmin-names", status_code=202)
+def garmin_names_start(body: NameChoice, request: Request):
+    """Renomme les sorties choisies dans Garmin Connect, ou remet leurs anciens noms."""
+    if body.mode not in ("rename", "restore"):
+        raise HTTPException(400, "Action inconnue")
+    if request.app.state.garmin_sync.running:
+        raise HTTPException(409, "Une synchronisation est en cours : réessaie dans un instant")
+    if not request.app.state.garmin_account.is_configured():
+        raise HTTPException(400, "Compte Garmin non connecté")
+    if not request.app.state.renamer.start(body.mode, body.ids):
+        raise HTTPException(409, "Un renommage est déjà en cours")
+    return garmin_names_status(request)
+
+
+@protected.post("/garmin-names/stop")
+def garmin_names_stop(request: Request):
+    request.app.state.renamer.stop()
+    return garmin_names_status(request)
 
 
 @protected.post("/sync/settings")

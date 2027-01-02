@@ -20,7 +20,7 @@ Une synchro Garmin en panne (refus de connexion, ou plus de nouvel essai dans la
 signalée par ntfy ; prédictions et bilan attendent alors son retour (sync_health.py).
 
 La météo des sorties qui n'en ont pas encore est complétée par petits lots (weather.py),
-comme les noms des sommets du survol 3D (summits.py).
+comme les noms des sommets du survol 3D (summits.py) et les photos de l'archive Strava (photos.py).
 """
 import logging
 import threading
@@ -65,7 +65,7 @@ def is_due(now_local: datetime, cfg: dict, last_auto_day: str | None) -> bool:
 
 class DailyScheduler:
     def __init__(self, config, sync, account, interval_s=60, backup=None, weather=None, forecast=None,
-                 summits=None):
+                 summits=None, photos=None):
         self.config = config
         self.sync = sync
         self.account = account
@@ -74,6 +74,7 @@ class DailyScheduler:
         self.weather = weather
         self.forecast = forecast
         self.summits = summits
+        self.photos = photos
         self._stop = threading.Event()
         self._thread = None
 
@@ -89,7 +90,7 @@ class DailyScheduler:
     def _loop(self):
         while not self._stop.wait(self.interval_s):
             for job in (self.scan_strava, self.tick, self.weekly, self.sunday_review,
-                        self.daily_backup, self.fill_weather, self.fill_summits):
+                        self.daily_backup, self.fill_weather, self.fill_summits, self.fill_photos):
                 try:
                     job()
                 except Exception:
@@ -239,6 +240,16 @@ class DailyScheduler:
         conn = db.connect(self.config.db_path)
         try:
             return self.summits.run(conn)
+        finally:
+            conn.close()
+
+    def fill_photos(self) -> int:
+        """Un lot de photos de l'archive Strava ; jamais pendant une synchro."""
+        if self.photos is None or self.sync.running:
+            return 0
+        conn = db.connect(self.config.db_path)
+        try:
+            return self.photos.run(conn)
         finally:
             conn.close()
 

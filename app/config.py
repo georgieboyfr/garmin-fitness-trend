@@ -53,6 +53,10 @@ class Config:
         return self.data_dir / "strava"
 
     @property
+    def photos_dir(self) -> Path:
+        return self.data_dir / "photos"
+
+    @property
     def gpx_dir(self) -> Path:
         return self.data_dir / "gpx"
 

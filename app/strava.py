@@ -79,6 +79,7 @@ class StravaActivity:
     elapsed_s: float | None
     elevation_gain_m: float | None
     filename: str | None
+    media: tuple[str, ...] = ()       # photos et vidéos dans l'archive (media/...)
 
     @property
     def generic_name(self) -> bool:
@@ -88,6 +89,17 @@ class StravaActivity:
 def is_generic_name(name: str | None) -> bool:
     name = (name or "").strip()
     return not name or bool(_GENERIC_FR.match(name) or _GENERIC_EN.match(name))
+
+
+# « media/a.jpg|media/b.jpg » : reconnu à son contenu, l'en-tête de la colonne dépend de la langue
+_MEDIA_RE = re.compile(r"^media/[^/|]+\.\w+(\|media/[^/|]+\.\w+)*$")
+
+
+def _media(row) -> tuple[str, ...]:
+    for text in row:
+        if text.startswith("media/") and _MEDIA_RE.match(text.strip()):
+            return tuple(dict.fromkeys(text.strip().split("|")))
+    return ()
 
 
 def parse_strava_date(text: str) -> datetime:
@@ -149,6 +161,7 @@ def read_activities_csv(stream) -> list[StravaActivity]:
             elapsed_s=_number(cell(row, "elapsed")),
             elevation_gain_m=_number(cell(row, "gain")),
             filename=cell(row, "filename").strip() or None,
+            media=_media(row),
         ))
     return out
 

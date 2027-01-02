@@ -8,5 +8,6 @@ tzdata
 fitdecode==0.11.*
 pyarrow==26.*
 numpy==2.*
+pillow==12.*
 tifffile==2026.*
 imagecodecs==2026.*

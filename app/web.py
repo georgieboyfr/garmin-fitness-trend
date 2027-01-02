@@ -16,7 +16,7 @@ from urllib.parse import quote, unquote
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import (
@@ -41,6 +41,7 @@ from . import (
     hr_speed,
     metrics,
     metrics_job,
+    photos,
     physio,
     progress,
     queries,
@@ -244,6 +245,7 @@ def sortie(request: Request, activity_id: int):
         try:
             data["race_status"] = queries.race_decisions(conn).get(activity_id)
             data["weather"] = weather.of_activity(conn, activity_id)
+            data["photos"] = photos.count(conn, activity_id)
             data["climbs"] = climbs_job.of_activity(climbs_job.load(conn), activity_id)
             form, heat = data["form_of_day"]["result"], None
             if form:
@@ -288,6 +290,30 @@ def flyover_track(request: Request, activity_id: int):
     if data is None:
         return JSONResponse({"error": "pas de trace GPS pour cette sortie"}, status_code=404)
     return JSONResponse(data)
+
+
+@router.get("/sorties/{activity_id}/photos")
+def activity_photos(request: Request, activity_id: int):
+    """Photos de la sortie et leur place sur le tracé : demandées au clic seulement."""
+    if (error := _session_error(request)):
+        return error
+    cfg = request.app.state.config
+    conn = db.connect(cfg.db_path)
+    try:
+        return JSONResponse({"photos": photos.of_activity(cfg, conn, activity_id)})
+    finally:
+        conn.close()
+
+
+@router.get("/photos/{photo_id}.jpg")
+def photo_file(request: Request, photo_id: int, small: bool = False):
+    if (error := _session_error(request)):
+        return error
+    path = photos.image_path(request.app.state.config, photo_id, small)
+    if not path.exists():
+        return JSONResponse({"error": "photo absente"}, status_code=404)
+    # le contenu d'un numéro ne change jamais ; cache du navigateur seulement
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=2592000"})
 
 
 @router.get("/sorties/{activity_id}/estime-reel")
