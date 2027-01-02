@@ -370,3 +370,35 @@ test("tuile : nouvel essai si le serveur est surchargé, pas si elle n'existe pa
     assert.equal(n, 1);
   } finally { globalThis.fetch = real; }
 });
+
+test("trace posée sur le relief affiché, même plus grossier que celui du plan de vol", () => {
+  const frame = s.localFrame(5.72, 44.73), n = 40;
+  const track = { x: Float64Array.from({ length: n }, (_, i) => i * 10), y: new Float64Array(n), z: new Float64Array(n).fill(900) };
+  const [mx, my] = frame.toMerc(200, 0), tile = (z) => ({ key: `k${z}`, canonical: { z, x: Math.floor(mx * 2 ** z), y: Math.floor(my * 2 ** z) } });
+  // relief affiché : plan incliné, donc exact dans chaque triangle du maillage
+  const plane = (id, x, y) => 300 + 50 * x / 8192 + 80 * y / 8192 + id.canonical.z;
+  const terrain = (z, source, dem = {}) => ({ meshSize: 128, getElevation: plane, tileManager: {
+    getRenderableTiles: () => [{ tileID: tile(z) }], getSourceTile: () => ({ tileID: { key: source }, dem }) } });
+  const drape = s.draper({ frame, track });
+  const coarse = Float64Array.from(drape(terrain(12, "a")));
+  const u = mx * 4096 % 1, v = my * 4096 % 1;
+  assert.ok(Math.abs(coarse[20] - (312 + 50 * u + 80 * v)) < 1e-6);
+  assert.equal(drape(terrain(12, "a")), null);                                  // rien de neuf : rien à refaire
+  assert.ok(drape(terrain(12, "b")));                                           // relief plus fin arrivé
+  assert.ok(Math.abs(drape(terrain(14, "b"))[20] - coarse[20]) > 1);
+  assert.equal(drape(terrain(14, "c", null))[20], 900);                         // pas encore de relief : plan de vol
+  assert.equal(track.z[20], 900);                                               // la caméra garde son relief
+});
+
+test("trace sur une arête : hauteur du triangle dessiné, pas du relief exact", () => {
+  const frame = s.localFrame(5.72, 44.73), [mx, my] = frame.toMerc(0, 0), z = 12, mesh = 128;
+  const id = { key: "k", canonical: { z, x: Math.floor(mx * 4096), y: Math.floor(my * 4096) } };
+  const bump = (_, x, y) => Math.round(x / 64) % 2 ? 100 : 0;                    // un sommet de maille sur deux
+  const track = { x: Float64Array.from({ length: 60 }, (_, i) => i * 5), y: new Float64Array(60), z: new Float64Array(60) };
+  const h = s.draper({ frame, track })({ meshSize: mesh, getElevation: bump, tileManager: {
+    getRenderableTiles: () => [{ tileID: id }], getSourceTile: () => ({ tileID: id, dem: {} }) } });
+  track.x.forEach((x, i) => {
+    const a = (frame.toMerc(x, 0)[0] * 4096 % 1) * mesh, f = a % 1, want = Math.floor(a) % 2 ? 100 * (1 - f) : 100 * f;
+    assert.ok(Math.abs(h[i] - want) < 1e-6, `${i} : ${h[i]} au lieu de ${want}`);
+  });
+});
