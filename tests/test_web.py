@@ -623,3 +623,26 @@ def test_outage_is_said_on_the_coach_page(client, config):
     assert "Synchro Garmin en panne" in client.get("/coach").text
     r = client.post("/admin/api/garmin/logout", headers={"X-Requested-With": "admin-ui"})
     assert r.status_code == 200
+
+
+def test_photos_need_a_session_and_stay_out_of_the_page(client, config):
+    for url in ("/sorties/1/photos", "/photos/1.jpg"):
+        assert client.get(url).status_code == 401
+    login(client)
+    assert client.get("/photos/1.jpg").status_code == 404
+    assert client.get("/photos/..%2Ftrend.jpg").status_code in (404, 422)
+    config.photos_dir.mkdir(parents=True, exist_ok=True)
+    (config.photos_dir / "7.jpg").write_bytes(b"jpeg")
+    r = client.get("/photos/7.jpg")
+    assert r.content == b"jpeg" and r.headers["cache-control"].startswith("private")
+    assert client.post("/admin/api/photos/7/position", json={"km": 1},
+                       headers={"X-Requested-With": "admin-ui"}).status_code == 404
+
+
+def test_garmin_names_need_a_connected_account(client):
+    assert client.get("/admin/api/garmin-names").status_code == 401
+    login(client)
+    ui = {"X-Requested-With": "admin-ui"}
+    assert client.get("/admin/api/garmin-names").json() == {"rows": [], "renamed": 0, "task": None}
+    assert client.post("/admin/api/garmin-names", json={"mode": "rename"}, headers=ui).status_code == 400
+    assert client.post("/admin/api/garmin-names", json={"mode": "x"}, headers=ui).status_code == 400

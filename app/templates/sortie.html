@@ -130,9 +130,19 @@
     <button type="button" class="btn-primary fly-start" id="fly-start">
       <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg>
       Survol 3D</button>
+    {% if d.photos %}<button type="button" class="btn-ghost map-photos" id="map-photos" aria-pressed="false">Photos</button>{% endif %}
   </div>
   <div id="map" class="map" role="img" aria-label="Tracé de la sortie sur une carte"></div>
   <div id="fly" class="fly" hidden aria-label="Survol 3D de la sortie"></div>
+</section>
+{% endif %}
+
+{% if d.photos %}
+<section class="card" id="photos">
+  <div class="photos-head"><h2>Photos ({{ d.photos }})</h2>
+    <button type="button" class="btn-ghost" id="photos-open" aria-expanded="false" aria-controls="photos-strip">Afficher</button></div>
+  <p class="muted small" id="photos-status" role="status" hidden></p>
+  <div class="photos-strip" id="photos-strip" hidden></div>
 </section>
 {% endif %}
 
@@ -287,5 +297,6 @@
 {% block scripts %}
 <script src="/static/vendor/leaflet/leaflet.js?v=1.9.4"></script>
 <script src="/static/sortie.js?v={{ asset_version }}"></script>
+{% if data.photos %}<script src="/static/photos.js?v={{ asset_version }}"></script>{% endif %}
 <script src="/static/survol.js?v={{ asset_version }}"></script>
 {% endblock %}

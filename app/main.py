@@ -7,7 +7,19 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, admin, backup, db, forecast, processing, summits, weather, web
+from . import (
+    __version__,
+    admin,
+    backup,
+    db,
+    forecast,
+    garmin_names,
+    photos,
+    processing,
+    summits,
+    weather,
+    web,
+)
 from .auth import AdminAuth, LoginThrottle, load_or_create_secret
 from .cache import DataCache
 from .config import Config, load_config
@@ -63,9 +75,13 @@ def create_app(config: Config | None = None, garmin_class=None, sync_options=Non
             **(sync_options or {}),
         )
         app.state.backup = backup.BackupJob(cfg)
+        app.state.photos = photos.PhotoJob(cfg)
+        app.state.renamer = garmin_names.Renamer(cfg, app.state.garmin_account,
+                                                 **({"sleep": sync_options["sleep"]} if sync_options else {}))
         scheduler = DailyScheduler(cfg, app.state.garmin_sync, app.state.garmin_account,
                                    backup=app.state.backup, weather=weather.WeatherJob(cfg),
-                                   forecast=forecast.ForecastJob(cfg), summits=summits.SummitJob(cfg))
+                                   forecast=forecast.ForecastJob(cfg), summits=summits.SummitJob(cfg),
+                                   photos=app.state.photos)
         if start_scheduler:
             scheduler.start()
         if not app.state.auth.enabled:
@@ -73,6 +89,7 @@ def create_app(config: Config | None = None, garmin_class=None, sync_options=Non
         try:
             yield
         finally:
+            app.state.renamer.stop()
             scheduler.stop()
             app.state.cache.close()
 

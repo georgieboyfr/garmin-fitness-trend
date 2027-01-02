@@ -4,6 +4,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement
 
 ## [Non publié]
 
+## [1.12.0] - 2027-01-02
+
+Base en version 26 (photos, sorties renommées), mise à jour automatique au démarrage.
+
+### Ajouté
+- Photos des sorties, tirées de l'archive complète de l'export Strava, y compris une archive déjà importée. Elles sont extraites en tâche de fond, réduites à 1 600 px dans `data/photos`, sans leurs données de prise de vue. Vidéos ignorées.
+- Fiche d'une sortie : bloc « Photos », fermé par défaut ; aucune photo n'est chargée avant le premier clic. Visionneuse plein écran.
+- Photos sur le tracé, sur la carte et dans le survol 3D (bouton appareil photo) : vignettes à leur place, et photo affichée au passage du coureur. La place vient de la position de la photo, sinon de son heure de prise de vue ; elle se choisit ou se corrige à la main.
+- Admin : renommer les sorties dans Garmin Connect avec leur nom Strava. Liste à cocher, rien d'automatique, noms génériques exclus, anciens noms gardés pour y revenir.
+
 ## [1.11.2] - 2027-01-02
 
 Base inchangée (version 25).

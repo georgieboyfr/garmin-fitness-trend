@@ -176,6 +176,7 @@
         </dl>
       </div>
       <div class="fly-hud fly-summit" aria-live="polite"><small data-k="s-kind"></small><b data-k="s-name"></b><span data-k="s-alt"></span><small data-k="s-more"></small></div>
+      <div class="fly-hud fly-shot"><img alt=""></div>
       <div class="fly-hud fly-legend"><span data-k="legend-label"></span><i></i><span class="fly-legend-ends"><span data-k="lo"></span><span data-k="hi"></span></span></div>
       <div class="fly-hud fly-bottom">
         <canvas class="fly-profile" aria-label="Profil de la sortie : cliquer pour se placer"></canvas>
@@ -192,6 +193,7 @@
             (k !== "hr" || hasHr) && ((k !== "grade" && k !== "alt") || hasAlt)).map(([k, x]) =>
             `<button type="button" class="fly-chip" data-metric="${k}">${x.label}</button>`).join("")}</div>
           ${summits.length ? '<button type="button" class="fly-chip" data-act="summits" aria-pressed="true" title="Étiquettes et arrêts aux sommets">Sommets</button>' : ""}
+          ${window.GFTPhotos ? '<button type="button" class="fly-chip fly-photos" data-act="photos" aria-pressed="false" aria-label="Photos de la sortie" title="Photos de la sortie, à leur place sur la trace"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg><span></span></button>' : ""}
           <span class="fly-sep"></span>
           <div class="fly-group" data-group="base">
             <button type="button" class="fly-chip" data-base="photo">Photo</button>
@@ -476,6 +478,59 @@
         el.classList.toggle("is-here", !!hold && held === s.i);
       }
     }
+
+    // ---------- photos : vignettes plantées sur la trace, photo en grand au passage du coureur ----------
+    const PHOTO_MS = 3200, NEXT_MS = 2000, AT_ONCE = 3;      // plusieurs photos au même endroit : à la suite
+    let pins = [], photosOn = false, photoTimer = null, photoFrom = 0;
+    function drawPhotos() {
+      for (const p of pins) p.marker.remove();
+      pins = !photosOn ? [] : window.GFTPhotos.groups(Math.max(0.04, totalKm / 60)).map((g) => {
+        const i = kmToIndex(g.km), el = document.createElement("div");
+        el.className = "fly-photo";
+        el.appendChild(window.GFTPhotos.pin(g));
+        el.addEventListener("click", () => pause());
+        const marker = new maplibregl.Marker({ element: el, anchor: "bottom", opacityWhenCovered: "0.25" })
+          .setLngLat(frame.toLngLat(at(track.x, i), at(track.y, i))).addTo(map);
+        for (const p of g.photos.slice(0, AT_ONCE)) new Image().src = window.GFTPhotos.src(p);      // prêtes au passage
+        return { g, i, el, marker };
+      });
+      photoFrom = f;
+      updatePhotos();
+    }
+    function updatePhotos() {
+      for (const p of pins) p.el.classList.toggle("is-on", revealAll || f >= p.i - 0.5);
+      const passed = playing && f > photoFrom && f - photoFrom < 400 / T.step_m
+        ? pins.findLast((p) => p.i > photoFrom && p.i <= f) : null;
+      photoFrom = f;
+      if (!passed) return;
+      // du côté opposé au coureur, qui reste visible
+      const x = map.project(frame.toLngLat(at(track.x, f), at(track.y, f))).x;
+      $(".fly-shot").classList.toggle("is-left", x > mapEl.clientWidth * (narrow.matches ? 0.5 : 0.62));
+      const queue = passed.g.photos.slice(0, AT_ONCE);
+      const next = () => {
+        $(".fly-shot img").src = window.GFTPhotos.src(queue.shift());
+        photoTimer = queue.length ? setTimeout(next, NEXT_MS)
+          : setTimeout(() => host.classList.remove("is-photo"), PHOTO_MS);
+      };
+      clearTimeout(photoTimer);
+      next();
+      host.classList.add("is-photo");
+    }
+    async function togglePhotos(b) {
+      b.disabled = true;
+      try {
+        await window.GFTPhotos.load();
+        photosOn = !photosOn && window.GFTPhotos.placed().length > 0;
+        b.querySelector("span").textContent = window.GFTPhotos.placed().length ? "" : "à placer";
+        b.title = window.GFTPhotos.placed().length ? "Photos de la sortie, à leur place sur la trace"
+          : "Aucune photo n'a de position connue : place-les depuis la galerie de la page";
+      } catch (err) { b.title = err.message; }
+      b.disabled = false;
+      b.setAttribute("aria-pressed", String(photosOn));
+      if (!photosOn) host.classList.remove("is-photo");
+      drawPhotos();
+    }
+    window.GFTPhotos?.onChange(() => { if (photosOn) drawPhotos(); });
     function startHold(i) {
       const s = summits.find((x) => x.i === i), seconds = scene.holdFor(SPEEDS[speedIdx]);
       held = i;
@@ -552,6 +607,7 @@
       if (!force && now - lastHud < 100) return;
       lastHud = now;
       updateLabels();
+      updatePhotos();
       field("km").textContent = fr(at(km, f), 2);
       const secs = at(T.time_s, f), clock = chrono(secs);
       field("time").textContent = narrow.matches && secs >= 36000 ? clock.slice(0, -3).replace(":", "h") : clock;      // place comptée
@@ -840,6 +896,7 @@
         try { localStorage.setItem("fly-base", b.dataset.base); } catch (err) { /* stockage refusé */ }
       }
       else if (b.dataset.act === "play") (playing ? pause : play)();
+      else if (b.dataset.act === "photos") togglePhotos(b);
       else if (b.dataset.act === "summits") {
         showSummits = !showSummits;
         b.setAttribute("aria-pressed", String(showSummits));

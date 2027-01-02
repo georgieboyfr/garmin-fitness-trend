@@ -20,6 +20,9 @@ Course à pied uniquement (route, trail, tapis) : les autres sports sont ignoré
   fois. Le FIT est la source de vérité, tout le reste en est recalculé.
 - D+ recalculé : altimètre pour les montres à baromètre, sinon modèle numérique de terrain le
   long de la trace (IGN RGE ALTI en France, Copernicus ailleurs).
+- Photos des sorties, tirées de l'archive Strava : affichées au clic sur la fiche, sur la carte et le
+  long du survol 3D.
+- Sorties renommées dans Garmin Connect avec leur nom Strava, à la demande depuis l'admin.
 - Noms et descriptions repris de l'export de compte Strava (pas d'API) ; les sorties faites
   sans montre Garmin sont importées depuis l'archive.
 - Métriques versionnées, recalculées automatiquement quand l'algorithme ou les réglages
@@ -205,7 +208,7 @@ fichier `.env`.
 
 ## Export Strava
 
-Facultatif, pour les noms et descriptions. Demander l'export de compte sur strava.com
+Facultatif, pour les noms, les descriptions et les photos. Demander l'export de compte sur strava.com
 (Paramètres > Mon compte > Télécharger ou supprimer votre compte), puis déposer dans
 `data/strava/` (ou envoyer depuis l'admin) :
 
@@ -223,7 +226,7 @@ Seul l'export le plus récent compte ; un fichier déjà traité n'est pas relu.
 | 2. Statistiques | Pages Volume, Sorties, Performance, Forme, Courses ; fiche de sortie ; détection des courses | Terminée (v0.2) |
 | 3. Estimateur | Temps de course estimé depuis un GPX ou une distance et la forme actuelle (route : Riegel, références ajustées par la FC ; trail : modèle allure-pente personnel par tronçon, fatigue, arrêts), validé sur les courses passées, courses suivies semaine après semaine | Terminée (v0.3, compléments en v0.4 : confiance, limites à 95 %, repères de la page Forme) |
 | 4. Coach | Plan d'entraînement adaptatif autour des courses prévues (ou maintien de forme), séances détectées, bilan du dimanche, réajustement | Terminée (v1.0) |
-| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1, arrêts aux sommets en v1.10, relief LiDAR HD en v1.11), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), plan de course sur la montre, créneaux météo, explication des sorties, endurance et foulée (v1.7), FC à la même vitesse et préparations comparées (v1.8), montées récurrentes, FC nettoyée, descentes et séances face à leurs cibles (v1.9), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
+| 5. Extensions | Survol 3D des sorties (v1.2, refait en v1.3, zoom à deux doigts corrigé en v1.5.1, arrêts aux sommets en v1.10, relief LiDAR HD en v1.11, photos des sorties en v1.12), sauvegarde automatique (v1.4), plan du coach qui suit ce qui est fait (v1.5), envoi des séances vers la montre (v1.6), séance de remplacement avec compatibilité, météo des sorties (v1.6), plan de course sur la montre, créneaux météo, explication des sorties, endurance et foulée (v1.7), FC à la même vitesse et préparations comparées (v1.8), montées récurrentes, FC nettoyée, descentes et séances face à leurs cibles (v1.9), coach conversationnel (LLM), sommeil et VFC, carte de toutes les traces, suivi des chaussures… | En cours |
 
 Le détail et les décisions prises sont dans le cahier des charges,
 [`Stats running — idées pertinentes.md`](Stats%20running%20—%20idées%20pertinentes.md) ;
@@ -290,6 +293,8 @@ construit l'image pour amd64 et arm64 et la publie sur
 - Séances sur la montre : l'envoi passe par l'API non officielle de Garmin Connect ; seules les séances
   de la semaine en cours s'envoient, une par une. Celles déjà faites restent dans ta bibliothèque
   Garmin tant que tu ne les y supprimes pas.
+- Photos : il faut l'archive complète de l'export Strava. Si Strava a retiré la position et l'heure d'une photo,
+  elle se place à la main. Une heure sans fuseau est lue dans celui de l'application (`TZ`).
 - Sommets du survol : points hauts nommés d'au moins 40 m de relief, sommets et cols nommés à moins de 60 m,
   et le point le plus haut du parcours même sans nom. Les noms arrivent quelques minutes après la mise à jour, et manquent si OpenStreetMap n'en a pas.
 - Survol 3D : il faut une connexion Internet (tuiles IGN, OpenTopoMap, OSM) et une carte graphique pour qu'il
