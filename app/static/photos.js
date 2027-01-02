@@ -143,12 +143,14 @@
   function stopPlacing() {
     window.__map.off("click", onMap);
     placing = null;
+    document.getElementById("map").classList.remove("is-placing");
     placer.hidden = true;
     if (!strip.hidden) renderStrip();
   }
   placeBtn.addEventListener("click", () => {
     document.querySelector('[data-map-mode="2d"]').click();
     placing = { skipped: new Set() };
+    document.getElementById("map").classList.add("is-placing");      // vignettes traversées par le doigt
     mapBtn?.setAttribute("aria-pressed", "true");
     drawMap();
     placer.hidden = false;
